@@ -4,6 +4,9 @@ export const CLOUD_AUDIO_NAME = /^_uta-audio-[a-f0-9]{64}\.bin$/u
 export const CLOUD_SNAPSHOT_NAME = /^UTA-[A-Za-z0-9_.-]+\.uta-backup$/u
 export const MAX_CLOUD_FILE = 500 * 1024 * 1024
 const songFields = ['id', 'title', 'artist', 'album', 'sourceFile', 'language', 'createdAt', 'duration', 'audioName', 'artworkUrl', 'artworkSourceUrl', 'artworkProvider', 'artworkChoice']
+const reservedSongFields = new Set([...songFields, 'lines', 'lyricsOnly', 'audio', 'audioBlob', 'isLocal',
+  'cloudPending', 'cloudAudio', 'desktopCloudImportId', 'desktopCloudUploadPending', 'cloudCatalogExtraKeys'])
+
 
 export function validateCloudAudio(audio) {
   if (!audio || !CLOUD_AUDIO_NAME.test(audio.name) || !/^[a-f0-9]{64}$/.test(audio.sha256)
@@ -15,7 +18,11 @@ export function validateCloudAudio(audio) {
 }
 
 export function cloudAudioSong(record, audio) {
-  const descriptor = Object.fromEntries(songFields.filter(key => record[key] != null).map(key => [key, record[key]]))
+  const extraKeys = Array.isArray(record.cloudCatalogExtraKeys)
+    ? record.cloudCatalogExtraKeys.filter(key => typeof key === 'string' && !reservedSongFields.has(key)) : []
+  const fields = [...songFields.filter(key => record[key] != null), ...extraKeys]
+  const descriptor = Object.fromEntries(fields
+    .filter(key => Object.hasOwn(record, key) && record[key] !== undefined).map(key => [key, record[key]]))
   return { ...descriptor, lines: structuredClone(record.lines), lyricsOnly: audio === null, audio: audio === null ? null : validateCloudAudio(audio) }
 }
 
@@ -31,8 +38,11 @@ export function songsFromCloudCatalog(catalog, origin = '') {
     checkSong({ ...song, audio: { name: song.audioName || '', type: audio?.type || '', size: audio?.size || 1, offset: 0 } })
     if (song.lines.some(line => line.timestampOriginalStart != null && (!Number.isFinite(line.timestampOriginalStart) || line.timestampOriginalStart < 0))) throw new Error('歌词时间原点无效。')
     if (song.language != null && !['zh', 'ja', 'ko', 'other'].includes(song.language)) throw new Error('歌曲语言无效。')
-    const { audio: ignored, audioBlob, cloudPending, cloudAudio, isLocal, ...metadata } = structuredClone(song)
+    const { audio: ignored, audioBlob, cloudPending, cloudAudio, isLocal, desktopCloudImportId, desktopCloudUploadPending, cloudCatalogExtraKeys,
+      ...metadata } = structuredClone(song)
+    const extraKeys = Object.keys(metadata).filter(key => !reservedSongFields.has(key))
     return { ...metadata, isLocal: true, lyricsOnly: audio === null, audioBlob: null, cloudPending: Boolean(audio),
+      ...(extraKeys.length ? { cloudCatalogExtraKeys: extraKeys } : {}),
       ...(audio ? { cloudAudio: { ...audio, origin } } : {}) }
   })
 }

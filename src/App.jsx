@@ -48,7 +48,7 @@ import twilightStation from './assets/uta-twilight-station.png'
 // 安卓启动页沿用用户提供的原图，图标另使用加上「うた」背景字样的版本。
 import androidLaunchPortrait from './assets/uta-launch-portrait.png'
 import { annotateSongLines, explainSelectionWithAi, explainSentenceBatchWithAi, reviewSongWithAi, searchSongArtwork } from './lib/annotationApi'
-import { createAndStoreLocalSong, createAndStoreLocalSongs, deleteLocalSong, loadLocalSong, loadLocalSongs, parseLrcFile, replaceLocalSongs, storeTransferredSong, updateLocalSongArtworkIfUrl, updateLocalSongMetadata } from './lib/localSongStore'
+import { acknowledgeDesktopCloudUpload, createAndStoreLocalSong, createAndStoreLocalSongs, deleteLocalSong, loadLocalSong, loadLocalSongs, parseLrcFile, replaceLocalSongs, storeTransferredSong, updateLocalSongArtworkIfUrl, updateLocalSongMetadata } from './lib/localSongStore'
 import { compileLrcCues } from './lib/lrcReview'
 import { downloadComputerSong, mergeTransferredLearning, startComputerTransfer } from './lib/computerSongTransfer'
 import { BACKUP_STORAGE_KEYS, createLearningBackup, inspectLearningBackup, songsFromLearningBackup } from './lib/learningBackup'
@@ -64,6 +64,8 @@ import { inspectCloudBackup } from './lib/cloudBackup'
 import { wrapCloudBackup,restoreCloudData } from './lib/cloudData'
 import { collectCloudExtras } from './lib/cloudData'
 import { restoreCrossPlatformSnapshot } from './lib/desktopCrossPlatform'
+import { importNewCloudSongs, mergeNewCloudSongLearning, readCloudImportStorage } from './lib/desktopCloudSongImport'
+import { useDesktopAutoUpload } from './lib/useDesktopAutoUpload'
 import { applySharedSongSettings } from './lib/cloudAudioCatalog'
 import { tokenReading } from './lib/readingDisplay'
 import { sentenceCacheMatches } from './lib/sentenceCache'
@@ -239,9 +241,7 @@ export default function App() {
     if (IS_DESKTOP_APP) applyDesktopFont(desktopFont)
   }, [desktopFont])
   useLayoutEffect(() => {
-    if (IS_DESKTOP_APP) applyDesktopTheme(desktopTheme, document.documentElement, activePage === 'sing-along'
-      ? { chrome: '#18383c', ink: '#f5fff7', bg: '#142d2d' }
-      : null)
+    if (IS_DESKTOP_APP) applyDesktopTheme(desktopTheme, document.documentElement, { singAlong: activePage === 'sing-along' })
   }, [desktopTheme, activePage])
   const [readingFontSize, setReadingFontSize] = useState(() => normalizeReadingFontSize(savedProgress.readingFontSize))
   const [lineReadingFontSize, setLineReadingFontSize] = useState(() => normalizeLineReadingFontSize(savedProgress.lineReadingFontSize))
@@ -1649,8 +1649,8 @@ export default function App() {
   }
   function checkCrossPlatformReady() {
     if (crossRestoreInterrupted.current) throw new Error('上次恢复未完成，请先在数据管理中导入恢复点。')
-    if (backupBusy || importBusy || editingDetailsBusy || editingLyric || editingDetailsSong || undoSongBusy
-      || sentenceExplanationJobRef.current || aiBusy || hasDesktopAiReview() || draftReadingTouched) throw new Error('请先保存当前编辑，并等待导入、AI 或备份任务完成后再操作跨端数据。')
+    if (!localSongsReady || backupBusy || importBusy || editingDetailsBusy || editingLyric || editingDetailsSong || undoSongBusy
+      || sentenceExplanationJobRef.current || aiBusy || hasDesktopAiReview() || draftReadingTouched) throw new Error('请先保存当前编辑，并等待歌曲库加载、导入、AI 或备份任务完成后再操作跨端数据。')
   }
   async function collectCrossPlatformData(includeKey = false) {
     checkCrossPlatformReady()
@@ -1658,14 +1658,59 @@ export default function App() {
     const songs = await loadLocalSongs(), { extras, avatar } = await collectCloudExtras(includeKey)
     return { songs, state, extras, avatar }
   }
+  async function collectNewSongsForAutoUpload() {
+    checkCrossPlatformReady()
+    const state = structuredClone(crossPlatformState())
+    const songs = (await loadLocalSongs()).filter(song => song.desktopCloudUploadPending)
+    const emptyState = {
+      progress: { learnedBySong: {}, reviewItems: [], favoriteSongIds: [], corrections: {}, meaningOverrides: {} },
+      annotations: {}, aiReviews: {}, sentenceExplanations: {}, artworkOverrides: {},
+    }
+    return {
+      songs,
+      state: mergeNewCloudSongLearning(emptyState, state, songs.map(song => song.id)),
+      extras: { scope: 'new-songs', profile: { nickname: '' }, chats: [] },
+    }
+  }
+  async function markDesktopSongsUploaded(ids) {
+    if (!ids.length) return
+    await acknowledgeDesktopCloudUpload(ids)
+    const uploaded = new Set(ids)
+    setLocalSongs(previous => previous.map(song => {
+      if (!uploaded.has(song.id) || !song.desktopCloudUploadPending) return song
+      const { desktopCloudUploadPending, ...record } = song
+      return record
+    }))
+  }
+  const pendingDesktopUploads = IS_DESKTOP_APP ? localSongs.filter(song => song.desktopCloudUploadPending).length : 0
+  const desktopAutoUpload = useDesktopAutoUpload({
+    ready: IS_DESKTOP_APP && localSongsReady && !crossRestoreInterrupted.current && !backupBusy && !importBusy,
+    pending: pendingDesktopUploads,
+    collect: collectNewSongsForAutoUpload,
+    onUploaded: markDesktopSongsUploaded,
+  })
   async function restoreCrossPlatformData(inspection, options = {}) {
     checkCrossPlatformReady()
+    const local = structuredClone(crossPlatformState())
+    const importStorage = options.mode === 'add' ? readCloudImportStorage(local) : null
     stopLinePlayback()
     setBackupBusy('cross-restore')
     try {
-      await restoreCrossPlatformSnapshot(inspection, structuredClone(crossPlatformState()), options)
+      if (importStorage) {
+        const result = await importNewCloudSongs(inspection, importStorage, options)
+        if (result.records.length) {
+          setLearningState(result.state)
+          setArtworkOverrides(result.state.artworkOverrides)
+          setLocalSongs(previous => [...result.records.map(({ audioBlob, ...song }) => song), ...previous])
+        }
+        setBackupBusy('')
+        return result
+      }
+      const result = await restoreCrossPlatformSnapshot(inspection, local, options)
       window.location.reload()
+      return result
     } catch (error) {
+      if (error.recoveryRequired) { window.location.reload(); throw error }
       crossRestoreInterrupted.current = Boolean(await window.utaDesktop.webDav('recoveryStatus').catch(() => true))
       if (crossRestoreInterrupted.current) localStorage.setItem('uta-cross-restore-pending-v1', 'true')
       setBackupBusy(''); throw error
@@ -1878,7 +1923,7 @@ export default function App() {
         try { storedArtwork = await cacheArtworkSelection(item.artwork || { artworkUrl: '', artworkChoice: 'default', artworkProvider: '默认封面' }) }
         catch (error) { throw new Error(`《${item.parsed.title}》封面保存失败：${error.message || '请重新选择封面后重试。'}`) }
         if (controller?.signal.aborted) throw new DOMException('导入已取消', 'AbortError')
-        preparedItems.push({ ...item, metadata: { ...storedArtwork, artworkChoice: storedArtwork?.artworkChoice || (storedArtwork?.artworkUrl ? 'selected' : 'default'), artworkProvider: storedArtwork?.artworkProvider || '默认封面' } })
+        preparedItems.push({ ...item, metadata: { ...storedArtwork, desktopCloudUploadPending: true, artworkChoice: storedArtwork?.artworkChoice || (storedArtwork?.artworkUrl ? 'selected' : 'default'), artworkProvider: storedArtwork?.artworkProvider || '默认封面' } })
         updateDesktopTask(taskId, { done: index + 1, detail: `已准备 ${index + 1} / ${items.length} 首封面，即将保存歌曲。` })
       }
       desktopTaskNonCancellableRef.current.add(taskId)
@@ -1969,7 +2014,8 @@ export default function App() {
       updateDesktopTask(taskId, { done: 1, detail: '封面已准备，正在保存歌曲。' })
       desktopTaskNonCancellableRef.current.add(taskId)
       updateDesktopTask(taskId, { cancellable: false, detail: '正在保存到本机数据库，暂不可取消。' })
-      const record = await createAndStoreLocalSong(parsed, importAudioFile, storedArtwork || {}, controller?.signal)
+      const metadata = IS_DESKTOP_APP ? { ...storedArtwork, desktopCloudUploadPending: true } : storedArtwork || {}
+      const record = await createAndStoreLocalSong(parsed, importAudioFile, metadata, controller?.signal)
       const { audioBlob, ...song } = record
       const audioObjectUrl = URL.createObjectURL(audioBlob)
       localAudioUrlRef.current = { ...localAudioUrlRef.current, [song.id]: audioObjectUrl }
@@ -3276,7 +3322,7 @@ export default function App() {
     {/* 旧网页页脚保留；安卓让底部主导航固定在屏幕下沿。 */}
     {!IS_ANDROID_APP && !IS_DESKTOP_APP && <footer><span>UTA. Learn Japanese, one lyric at a time.</span><span>自动注音在本机生成 · 词义数据：<a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noreferrer">Tomoshi / EDRDG</a> · AI 请求仅在你主动点击后发起</span></footer>}
 
-    {settingsOpen && <SettingsDialog initialTab={crossRestoreInterrupted.current ? 'cross' : 'data'} updateDrop={updateDrop} onUpdateDropHandled={() => setUpdateDrop(null)} updates={appUpdates} onCloudExport={createCloudData} onCrossCollect={collectCrossPlatformData} onCrossRestore={restoreCrossPlatformData} onCrossAudioReady={acceptCrossPlatformAudio} readingStyle={readingStyle} onReadingStyleChange={value => { setReadingStyle(value); setMode('reading') }} lyricFontSize={lyricFontSize} onLyricFontSizeChange={value => setLyricFontSize(normalizeLyricFontSize(value))} desktopTheme={desktopTheme} onDesktopThemeChange={value => setDesktopTheme(normalizeDesktopTheme(value))} desktopFont={desktopFont} onDesktopFontChange={value => setDesktopFont(normalizeDesktopFont(value))} readingFontSize={readingFontSize} onReadingFontSizeChange={value => setReadingFontSize(normalizeReadingFontSize(value))} lineReadingFontSize={lineReadingFontSize} onLineReadingFontSizeChange={value => setLineReadingFontSize(normalizeLineReadingFontSize(value))} translationFontSize={translationFontSize} onTranslationFontSizeChange={value => setTranslationFontSize(normalizeTranslationFontSize(value))} onClose={() => setSettingsOpen(false)} onExport={exportLearningData} onRestore={async (file) => { const ready = await prepareBackupRestore(file); if (ready) setSettingsOpen(false) }} backupBusy={backupBusy} backupError={backupError} />}
+    {settingsOpen && <SettingsDialog initialTab={crossRestoreInterrupted.current ? 'cross' : 'data'} updateDrop={updateDrop} onUpdateDropHandled={() => setUpdateDrop(null)} updates={appUpdates} onCloudExport={createCloudData} onCrossCollect={collectCrossPlatformData} desktopAutoUpload={desktopAutoUpload} pendingDesktopUploads={pendingDesktopUploads} onDesktopSongsUploaded={markDesktopSongsUploaded} onCrossRestore={restoreCrossPlatformData} onCrossAudioReady={acceptCrossPlatformAudio} readingStyle={readingStyle} onReadingStyleChange={value => { setReadingStyle(value); setMode('reading') }} lyricFontSize={lyricFontSize} onLyricFontSizeChange={value => setLyricFontSize(normalizeLyricFontSize(value))} desktopTheme={desktopTheme} onDesktopThemeChange={value => setDesktopTheme(normalizeDesktopTheme(value))} desktopFont={desktopFont} onDesktopFontChange={value => setDesktopFont(normalizeDesktopFont(value))} readingFontSize={readingFontSize} onReadingFontSizeChange={value => setReadingFontSize(normalizeReadingFontSize(value))} lineReadingFontSize={lineReadingFontSize} onLineReadingFontSizeChange={value => setLineReadingFontSize(normalizeLineReadingFontSize(value))} translationFontSize={translationFontSize} onTranslationFontSizeChange={value => setTranslationFontSize(normalizeTranslationFontSize(value))} onClose={() => setSettingsOpen(false)} onExport={exportLearningData} onRestore={async (file) => { const ready = await prepareBackupRestore(file); if (ready) setSettingsOpen(false) }} backupBusy={backupBusy} backupError={backupError} />}
     {backupPreview && <div className="backup-backdrop" role="presentation" onClick={() => { if (backupBusy !== 'restore') { setBackupPreview(null); setBackupError('') } }}><section className="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-dialog-title" onClick={(event) => event.stopPropagation()}>
       <button className="backup-close" type="button" disabled={backupBusy === 'restore'} onClick={() => { setBackupPreview(null); setBackupError('') }} aria-label="关闭备份预览"><X size={18} /></button>
       <p className="eyebrow">RESTORE LOCAL DATA</p><h2 id="backup-dialog-title">确认恢复备份</h2>

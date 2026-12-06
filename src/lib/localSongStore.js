@@ -18,10 +18,10 @@ function openDatabase() {
   })
 }
 
-function runTransaction(mode, action, signal) {
+function runTransaction(mode, action, signal, options) {
   return openDatabase().then((database) => new Promise((resolve, reject) => {
     if (signal?.aborted) { database.close(); reject(new DOMException('导入已取消', 'AbortError')); return }
-    const transaction = database.transaction(SONG_STORE, mode)
+    const transaction = database.transaction(SONG_STORE, mode, options)
     const store = transaction.objectStore(SONG_STORE)
     const abort = () => transaction.abort()
     signal?.addEventListener('abort', abort, { once: true })
@@ -118,6 +118,55 @@ export async function storeTransferredSong(record) {
   }
   await runTransaction('readwrite', (store) => store.put(record))
   return record
+}
+
+// A downloaded snapshot keeps its song IDs. add() prevents a concurrent
+// insert from being overwritten, and all inserts share one transaction.
+export async function appendCloudSongs(records, importId) {
+  await runTransaction('readwrite', store => {
+    for (const record of records) store.add({ ...record, desktopCloudImportId: importId })
+  }, undefined, { durability: 'strict' })
+}
+
+export async function removeInterruptedCloudSongs(ids, importId) {
+  await runTransaction('readwrite', store => {
+    for (const id of ids) {
+      const request = store.get(id)
+      request.onsuccess = () => {
+        if (request.result?.desktopCloudImportId === importId) store.delete(id)
+      }
+    }
+  }, undefined, { durability: 'strict' })
+}
+
+export async function attachDownloadedCloudAudio(songId, expected, audioBlob, signal) {
+  let updated = null
+  await runTransaction('readwrite', store => {
+    const request = store.get(songId)
+    request.onsuccess = () => {
+      const song = request.result
+      const reference = song?.cloudAudio
+      if (!song?.cloudPending || !reference
+        || ['origin', 'sha256', 'size', 'type'].some(field => reference[field] !== expected[field])) return
+      updated = { ...song, audioBlob, cloudPending: false }
+      store.put(updated)
+    }
+  }, signal)
+  return updated
+}
+
+export async function acknowledgeDesktopCloudUpload(ids) {
+  if (!ids.length) return
+  await runTransaction('readwrite', store => {
+    for (const id of ids) {
+      const request = store.get(id)
+      request.onsuccess = () => {
+        if (!request.result?.desktopCloudUploadPending) return
+        const { desktopCloudUploadPending, ...record } = request.result
+        store.put(record)
+      }
+    }
+  })
 }
 
 export async function loadLocalSongs() {

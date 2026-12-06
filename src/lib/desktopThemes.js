@@ -33,11 +33,14 @@ export function normalizeDesktopTheme(value) {
   return DESKTOP_THEME_IDS.includes(value) ? value : DEFAULT_DESKTOP_THEME
 }
 
-export function applyDesktopTheme(value, element = document.documentElement, windowColors = null) {
+export function applyDesktopTheme(value, element = document.documentElement, { singAlong = false } = {}) {
   const theme = DESKTOP_THEMES.find(item => item.id === normalizeDesktopTheme(value))
   for (const [name, color] of Object.entries(theme.colors)) element.style.setProperty(`--desktop-${name}`, color)
   element.dataset.utaTheme = theme.id
   const desktop = globalThis.window?.utaDesktop
-  if (desktop?.applyTheme) desktop.applyTheme(windowColors || { chrome: theme.colors.chrome, ink: theme.colors.ink, bg: theme.colors.bg })
+  const windowColors = singAlong
+    ? { chrome: theme.colors.ink, ink: '#ffffff', bg: theme.colors.ink }
+    : { chrome: theme.colors.chrome, ink: theme.colors.ink, bg: theme.colors.bg }
+  if (desktop?.applyTheme) desktop.applyTheme(windowColors)
     .catch(error => console.error('Window theme could not be applied', error))
 }

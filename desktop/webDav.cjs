@@ -45,10 +45,11 @@ class DesktopWebDav {
       if (!this.safeStorage.isEncryptionAvailable()) throw new Error('Windows 加密存储不可用。');
       password = this.safeStorage.decryptString(data);
     } catch (error) { if (error.code !== 'ENOENT') throw new Error('无法读取加密的 WebDAV 密码，请重新配置。'); }
-    return { url: settings.url || '', username: settings.username || '', password };
+    return { url: settings.url || '', username: settings.username || '', password, autoUpload: settings.autoUpload !== false };
   }
   async save(value) {
-    const settings = config(value), { password, ...publicSettings } = settings;
+    const { password, ...connection } = config(value);
+    const publicSettings = { ...connection, autoUpload: value.autoUpload !== false };
     if (!this.safeStorage.isEncryptionAvailable()) throw new Error('Windows 加密存储不可用，未保存密码。');
     await fs.writeFile(this.secretFile + '.tmp', this.safeStorage.encryptString(password));
     await fs.rename(this.secretFile + '.tmp', this.secretFile);

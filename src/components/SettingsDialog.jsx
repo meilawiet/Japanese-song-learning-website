@@ -28,7 +28,7 @@ const previewTokens = [
   { index: 3, surface: '。', reading: '', is_symbol: true },
 ]
 
-export default function SettingsDialog({ onClose, onExport, onRestore, onCloudExport, onCrossCollect, onCrossRestore, onCrossAudioReady, updates, backupBusy, backupError, readingStyle = 'hiragana', onReadingStyleChange, lyricFontSize = DEFAULT_LYRIC_FONT_SIZE, onLyricFontSizeChange, readingFontSize = DEFAULT_READING_FONT_SIZE, onReadingFontSizeChange, lineReadingFontSize = DEFAULT_LINE_READING_FONT_SIZE, onLineReadingFontSizeChange, translationFontSize = DEFAULT_TRANSLATION_FONT_SIZE, onTranslationFontSizeChange, desktopTheme = DEFAULT_DESKTOP_THEME, onDesktopThemeChange, desktopFont = DEFAULT_DESKTOP_FONT, onDesktopFontChange, initialTab = 'data', updateDrop, onUpdateDropHandled }) {
+export default function SettingsDialog({ onClose, onExport, onRestore, onCloudExport, onCrossCollect, onCrossRestore, onCrossAudioReady, desktopAutoUpload, pendingDesktopUploads, onDesktopSongsUploaded, updates, backupBusy, backupError, readingStyle = 'hiragana', onReadingStyleChange, lyricFontSize = DEFAULT_LYRIC_FONT_SIZE, onLyricFontSizeChange, readingFontSize = DEFAULT_READING_FONT_SIZE, onReadingFontSizeChange, lineReadingFontSize = DEFAULT_LINE_READING_FONT_SIZE, onLineReadingFontSizeChange, translationFontSize = DEFAULT_TRANSLATION_FONT_SIZE, onTranslationFontSizeChange, desktopTheme = DEFAULT_DESKTOP_THEME, onDesktopThemeChange, desktopFont = DEFAULT_DESKTOP_FONT, onDesktopFontChange, initialTab = 'data', updateDrop, onUpdateDropHandled }) {
   const isDesktop = Boolean(globalThis.window?.utaDesktop)
   const canUpdateDesktop = isDesktop && window.utaDesktop.packaged
   const [tab, setTab] = useState(() => isDesktop && ['reading', 'fonts'].includes(initialTab) ? 'theme'
@@ -207,7 +207,7 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
           <button type="button" aria-pressed={dataSection === 'local'} onClick={() => { if (dataSection !== 'local') requestNavigation(() => setDataSection('local')) }}>本地备份</button>
           <button type="button" aria-pressed={dataSection === 'cross'} onClick={() => { if (dataSection !== 'cross') requestNavigation(() => setDataSection('cross')) }}>跨端互通</button>
         </div>}
-        {isDesktop && dataSection === 'cross' && <DesktopCrossPlatformPanel ref={childDraft} onCollect={onCrossCollect} onRestore={onCrossRestore} onAudioReady={onCrossAudioReady} onBusyChange={setChildBusy} externalBusy={Boolean(backupBusy)}/>}
+        {isDesktop && dataSection === 'cross' && <DesktopCrossPlatformPanel ref={childDraft} onCollect={onCrossCollect} onRestore={onCrossRestore} onAudioReady={onCrossAudioReady} autoUploadStatus={desktopAutoUpload} pendingUploads={pendingDesktopUploads} onSongsUploaded={onDesktopSongsUploaded} onBusyChange={setChildBusy} externalBusy={Boolean(backupBusy)}/>}
         {/* 安卓端按用户要求暂时移除网站导入导出入口；网页端保留原数据管理。 */}
         {!isAndroid && (!isDesktop || dataSection === 'local') && <>
         <h3>让学习记录随你同行</h3><p className="settings-description">备份导入的歌曲、音频、学习进度、读音修正、复习记录与 AI 解析。</p>

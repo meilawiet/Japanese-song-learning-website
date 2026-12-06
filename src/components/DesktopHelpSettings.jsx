@@ -17,7 +17,7 @@ export default function DesktopHelpSettings() {
     </section>
     <section className="desktop-settings-section">
       <h4>界面、备份与更新</h4>
-      <p>「主题设置」可以换主题和歌词字体，也能分别调整歌词、注音和译文字号。「数据管理」包含本地备份和 WebDAV 跨端互通。恢复跨端快照会整体替换本机资料，请先查看恢复预览。</p>
+      <p>「主题设置」可以换主题和歌词字体，也能分别调整歌词、注音和译文字号。「数据管理」包含本地备份和 WebDAV 跨端互通。跨端快照预览可只添加新歌并保留本机已有学习记录。需要替换整份资料时，可单独选择整份覆盖恢复。</p>
       <p>在「关于」检查 Windows 更新。手动下载的 .utapatch 可以拖进 UTA 主窗口校验。</p>
     </section>
     <section className="desktop-settings-section">

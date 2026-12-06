@@ -281,6 +281,31 @@ try {
     assert.notEqual(immersive.titleBackground, 'rgba(0, 0, 0, 0)')
     assert.notEqual(immersive.playerBackground, 'rgba(0, 0, 0, 0)')
   }
+  const themeBeforeSingTest = await page.locator('html').getAttribute('data-uta-theme')
+  const singShades = new Set()
+  async function setSingTheme(theme) {
+    await shortcut(',')
+    await page.getByRole('button', { name:'主题设置', exact:true }).click()
+    await page.locator('[data-theme-card="' + theme + '"]').click()
+    await page.getByRole('button', { name:'关闭设置', exact:true }).click()
+  }
+  for (const theme of ['white-feather', 'star-indigo', 'crimson-blade', 'wheat-journey']) {
+    await setSingTheme(theme)
+    const stage = await page.locator('.desktop-shell-singalong').evaluate(shell => {
+      const title = getComputedStyle(shell.querySelector('.desktop-titlebar'))
+      const backdrop = getComputedStyle(shell, '::before')
+      const dialog = shell.querySelector('.desktop-sing')
+      return { mode: dialog.dataset.backgroundMode, shade: getComputedStyle(shell, '::after').backgroundImage,
+        wallpaper: backdrop.backgroundImage, base: backdrop.backgroundColor, title: title.backgroundColor }
+    })
+    assert.equal(stage.mode, 'default')
+    assert.notEqual(stage.wallpaper, 'none')
+    assert.notEqual(stage.shade, 'none')
+    assert.equal(stage.base, stage.title)
+    singShades.add(stage.shade)
+  }
+  assert.equal(singShades.size, 4, 'Each theme must tint the default sing-along wallpaper')
+  await setSingTheme(themeBeforeSingTest)
   assert.equal(await page.getByRole('heading', { name: '逐句练习' }).count(), 0)
   assert.equal(await page.locator('.desktop-sing-list li').count(), 4)
   await page.getByRole('button', { name: '从第 4 句开始跟唱' }).click()

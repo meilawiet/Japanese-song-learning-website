@@ -2,13 +2,19 @@ import { createLearningBackup, BACKUP_STORAGE_KEYS } from './learningBackup.js'
 import { createCloudBackup, inspectCloudBackup } from './cloudBackup.js'
 import { cloudAudioSong, songsFromCloudCatalog, reuseCloudAudio, sharedProgress, preserveDesktopPreferences, validateCloudAudio, MAX_CLOUD_FILE, CLOUD_SNAPSHOT_NAME } from './cloudAudioCatalog.js'
 import { collectCloudExtras } from './cloudData.js'
-import { loadLocalSongs, loadLocalSong, replaceLocalSongs, updateLocalSongMetadata } from './localSongStore.js'
+import { loadLocalSongs, loadLocalSong, replaceLocalSongs, attachDownloadedCloudAudio } from './localSongStore.js'
 import { saveLocalProfile } from './localProfile.js'
 import { replaceLyricChats } from './lyricChatStore.js'
 import { saveAiSettings } from './aiSettings.js'
 import { saveRestoreSnapshot } from './restoreSnapshot.js'
 
 const bridge = () => window.utaDesktop
+let transferInProgress = false
+export function tryStartDesktopWebDavOperation() {
+  if (transferInProgress) return null
+  transferInProgress = true
+  return () => { transferInProgress = false }
+}
 export function normalizedWebDav(value) {
   let url
   try { url = new URL(value?.url) } catch { throw new Error('请填写有效的 WebDAV HTTPS 目录。') }
@@ -112,7 +118,8 @@ export async function uploadCrossPlatformSnapshot(settings, data, { signal, repo
   const snapshot = createCloudBackup(core, { ...data.extras, catalog, version: 3 }, data.avatar)
   const inspection = await inspectCloudBackup(snapshot)
   if (!inspection.cloudCatalog) throw new Error('快照协议校验失败。')
-  const name = `UTA-${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID().slice(0, 8)}.uta-backup`
+  const songSuffix = data.extras.scope === 'new-songs' ? '-songs' : ''
+  const name = `UTA-${new Date().toISOString().replace(/[:.]/g, '-')}${songSuffix}-${crypto.randomUUID().slice(0, 8)}.uta-backup`
   const id = await stage(snapshot, signal, report)
   try { signal?.throwIfAborted(); report({ phase: '提交资料快照', title: name }); await bridge().webDav('upload', { config, id, name }) }
   finally { await bridge().webDav('release', { id }) }
@@ -148,17 +155,16 @@ export async function downloadPendingAudio(settings, songId, options = {}) {
   const ref = validateCloudAudio(record.cloudAudio)
   const audioBlob = await downloadCloudFile(config, ref.name, { ...options, expected: ref })
   options.signal?.throwIfAborted()
-  const latest = await loadLocalSong(songId)
-  if (!latest || latest.cloudAudio?.sha256 !== ref.sha256 || latest.cloudAudio?.origin !== config.url) throw new Error('歌曲已变化，未写入下载结果。')
-  // Metadata is read at commit time; downloading must not restore old lyrics.
-  await updateLocalSongMetadata(songId, { audioBlob, cloudPending: false })
-  return { ...latest, audioBlob, cloudPending: false }
+  const updated = await attachDownloadedCloudAudio(songId, { ...ref, origin: config.url }, audioBlob, options.signal)
+  if (!updated) throw new Error('歌曲已变化或音频已下载，请刷新待下载列表。')
+  return updated
 }
 
 // Full restore spans IndexedDB, localStorage and the encrypted key store. The durable
 // snapshot is written first; a recovery marker remains if the process is interrupted.
 export async function restoreCrossPlatformSnapshot(inspection, localState, { aiPolicy = 'keep', signal, report = () => {} } = {}) {
   if (!inspection.cloudCatalog || !['keep', 'snapshot'].includes(aiPolicy)) throw new Error('恢复参数无效。')
+  if (inspection.extras.scope === 'new-songs') throw new Error('自动上传的快照只能添加新歌。')
   signal?.throwIfAborted()
   if (await bridge().webDav('recoveryStatus')) throw new Error('上次恢复尚未完成，请先在数据管理中恢复原恢复点。')
   const previousSongs = await loadLocalSongs(), previous = await collectCloudExtras(true)

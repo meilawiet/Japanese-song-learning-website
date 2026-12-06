@@ -36,6 +36,7 @@ export default function DesktopSingAlong({ song, artwork, annotations, correctio
   const appliedImageUrl = useImageUrl(appearance.mode === 'image' ? appearance.imageBlob : null)
   const draftImageUrl = useImageUrl(appearanceOpen && draft.mode === 'image' ? draft.imageBlob : null)
   const visible = appearanceOpen ? draft : appearance
+  const backgroundColor = visible.mode === 'color' ? visible.color : 'var(--desktop-ink)'
   const backgroundUrl = visible.mode === 'image' ? (appearanceOpen ? draftImageUrl : appliedImageUrl) : visible.mode === 'default' ? stationBackground : ''
   const annotationByLine = new Map(annotations?.map(item => [item.id, item]) || [])
   const currentIndex = song.lines.findIndex(line => line.id === currentLineId)
@@ -48,10 +49,10 @@ export default function DesktopSingAlong({ song, artwork, annotations, correctio
     const shell = document.querySelector('.desktop-shell-singalong')
     if (!shell) return
     shell.style.setProperty('--sing-background-image', backgroundUrl ? `url("${backgroundUrl}")` : 'none')
-    shell.style.setProperty('--sing-background-color', visible.color)
+    shell.style.setProperty('--sing-background-color', backgroundColor)
     shell.style.setProperty('--sing-background-blur', `${visible.blur}px`)
     shell.style.setProperty('--sing-background-dim', String(visible.dim / 100))
-  }, [backgroundUrl, visible.color, visible.blur, visible.dim])
+  }, [backgroundUrl, backgroundColor, visible.blur, visible.dim])
 
   useEffect(() => () => {
     const shell = document.querySelector('.desktop-shell')
@@ -119,7 +120,7 @@ export default function DesktopSingAlong({ song, artwork, annotations, correctio
     finally { setAppearanceBusy(false) }
   }
 
-  return <section className="desktop-sing" aria-labelledby="desktop-sing-title" style={{ '--sing-blur': `${visible.blur}px`, '--sing-dim': visible.dim / 100, '--sing-color': visible.color }}>
+  return <section className="desktop-sing" data-background-mode={visible.mode} aria-labelledby="desktop-sing-title" style={{ '--sing-blur': `${visible.blur}px`, '--sing-dim': visible.dim / 100, '--sing-color': backgroundColor }}>
     <div className="desktop-sing-wallpaper" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : 'none' }} aria-hidden="true" />
     <div className="desktop-sing-shade" aria-hidden="true" />
     <div className="desktop-sing-content">
@@ -154,7 +155,7 @@ export default function DesktopSingAlong({ song, artwork, annotations, correctio
       </ol>
       <div className="desktop-sing-footer"><span>{currentIndex < 0 ? '选择一句开始跟唱' : `第 ${currentIndex + 1} / ${song.lines.length} 句`}</span><span>播放、进度、速度和音量由下方播放器控制</span></div>
       {appearanceOpen && <section className="desktop-sing-appearance" role="dialog" aria-label="跟唱背景"><header><div><h2>跟唱背景</h2><p>仅影响跟唱播放器，图片保存在本机。</p></div><button type="button" aria-label="关闭跟唱背景设置" disabled={appearanceBusy} onClick={closeAppearance}><X size={16}/></button></header>
-        <div className="desktop-sing-appearance-fields"><div className="desktop-sing-background-preview" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : 'none', backgroundColor: visible.color }} />
+        <div className="desktop-sing-appearance-fields"><div className="desktop-sing-background-preview" style={{ backgroundImage: backgroundUrl ? `url("${backgroundUrl}")` : 'none', backgroundColor }} />
         <p className="desktop-sing-field-label">背景来源</p><div className="desktop-sing-background-choices"><button type="button" aria-pressed={draft.mode === 'default'} onClick={() => setDraft(previous => ({ ...previous, mode: 'default' }))}>默认背景</button><button type="button" aria-pressed={draft.mode === 'image'} onClick={() => imageInput.current?.click()}>选择本地图片</button><button type="button" aria-pressed={draft.mode === 'color'} onClick={() => setDraft(previous => ({ ...previous, mode: 'color' }))}>纯色</button></div>
         <input className="desktop-sing-file-input" ref={imageInput} type="file" tabIndex={-1} accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onChange={chooseImage} aria-label="选择跟唱背景图片" />
         {draft.mode === 'color' && <label className="desktop-sing-color-label">背景颜色 <input type="color" value={draft.color} onChange={event => setDraft(previous => ({ ...previous, color: event.target.value }))} /></label>}

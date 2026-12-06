@@ -159,7 +159,7 @@ export function checkSong(song, nullableAudio = false) {
 export function createLearningBackup(songs, state) {
   const audioParts = []
   let offset = 0
-  const songEntries = songs.map(({ audioBlob, ...song }) => {
+  const songEntries = songs.map(({ audioBlob, desktopCloudImportId, desktopCloudUploadPending, ...song }) => {
     if (!(audioBlob instanceof Blob) || !audioBlob.size) {
       if (song.lyricsOnly === true || song.cloudPending === true) return { ...song, audio: null }
       throw new Error(`《${song.title || '未命名歌曲'}》缺少音频，无法完整备份。`)

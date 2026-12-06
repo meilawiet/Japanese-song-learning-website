@@ -70,12 +70,16 @@ export function reconcileLearningState(songs, saved) {
     if (annotations[song.id] && annotations[song.id].length !== cached.length) annotations[song.id] = cached
     for (const key of Object.keys(progress.corrections)) {
       if (!key.startsWith(`${song.id}:`)) continue
-      const [lineId, tokenIndex] = key.slice(song.id.length + 1).split(':').map(Number)
+      const match = /^(-?\d+):(-?\d+)$/.exec(key.slice(song.id.length + 1))
+      if (!match) continue
+      const [lineId, tokenIndex] = match.slice(1).map(Number)
       if (!cached.some((line) => line.id === lineId && line.tokens.some((token) => token.index === tokenIndex))) delete progress.corrections[key]
     }
     for (const key of Object.keys(progress.hiddenReadings)) {
       if (!key.startsWith(`${song.id}:`)) continue
-      const [lineId, tokenIndex] = key.slice(song.id.length + 1).split(':').map(Number)
+      const match = /^(-?\d+):(-?\d+)$/.exec(key.slice(song.id.length + 1))
+      if (!match) continue
+      const [lineId, tokenIndex] = match.slice(1).map(Number)
       if (!cached.some((line) => line.id === lineId && line.tokens.some((token) => token.index === tokenIndex))) delete progress.hiddenReadings[key]
     }
     if (progress.learnedBySong[song.id]) progress.learnedBySong[song.id] = progress.learnedBySong[song.id].filter((id) => validIds.has(id))
@@ -96,7 +100,15 @@ export function reconcileLearningState(songs, saved) {
       delete sentenceExplanations[song.id]
     }
     if (aiReviews[song.id]?.sourceContext && aiReviews[song.id].sourceContext !== JSON.stringify(song.lines.map(line => [line.id, line.text, line.translation || '']))) delete aiReviews[song.id]
-    progress.lyricSnapshots[song.id] = lyricSnapshot(song)
+    const snapshot = lyricSnapshot(song)
+    const storedSnapshot = progress.lyricSnapshots[song.id]
+    const storedLines = new Map(storedSnapshot?.lines?.map(line => [line.id, line]))
+    progress.lyricSnapshots[song.id] = { ...storedSnapshot, ...snapshot,
+      lines: snapshot.lines.map(line => {
+        const storedLine = storedLines.get(line.id)
+        return storedLine?.text === line.text ? { ...storedLine, ...line } : line
+      }),
+    }
   }
   return { progress, annotations, aiReviews, sentenceExplanations }
 }

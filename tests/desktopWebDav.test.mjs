@@ -70,9 +70,11 @@ test('WebDAV settings store the application password separately and reject unava
   try {
     const aiCredential = path.join(f.folder, 'ai-credential.bin')
     await fs.writeFile(aiCredential, 'independent AI key slot')
-    assert.deepEqual(await f.native.invoke('load'), { url: '', username: '', password: '' })
+    assert.deepEqual(await f.native.invoke('load'), { url: '', username: '', password: '', autoUpload: true })
     await f.native.invoke('save', settings)
-    assert.deepEqual(await f.native.invoke('load'), settings)
+    assert.deepEqual(await f.native.invoke('load'), { ...settings, autoUpload: true })
+    await f.native.invoke('save', { ...settings, autoUpload: false })
+    assert.deepEqual(await f.native.invoke('load'), { ...settings, autoUpload: false })
     const config = await fs.readFile(f.native.settingsFile, 'utf8'), secret = await fs.readFile(f.native.secretFile)
     assert.equal(config.includes(settings.password), false)
     assert.equal(secret.includes(Buffer.from(settings.password)), false)
@@ -80,7 +82,7 @@ test('WebDAV settings store the application password separately and reject unava
     await assert.rejects(f.native.invoke('save', settings), /加密存储/)
     f.native.safeStorage = safeStorage
     await f.native.invoke('clear')
-    assert.deepEqual(await f.native.invoke('load'), { url: '', username: '', password: '' })
+    assert.deepEqual(await f.native.invoke('load'), { url: '', username: '', password: '', autoUpload: true })
     assert.equal(await fs.readFile(aiCredential, 'utf8'), 'independent AI key slot')
     assert.equal(f.requests.length, 0)
   } finally { await f.close() }
