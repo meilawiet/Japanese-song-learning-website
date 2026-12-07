@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-06",
+  "updatedOn": "2026-12-07",
   "reminderThreshold": 10,
   "policy": {
     "reminderPresentation": "达到10项待发布内容时，发版提醒必须同时逐项展示当前全部verified条目的名称和简要说明；不包含released或cancelled条目。",
@@ -22,16 +22,16 @@
     }
   },
   "lastPublished": {
-    "version": "2.1.3",
-    "versionCode": 34,
-    "commit": "106d34090c09879daa1c0b5e6ee160163af5d050",
-    "tag": "v2.1.3",
-    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.3",
-    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.3",
-    "asset": "UTA-Android-2.1.3.apk",
-    "size": 31430123,
-    "sha256": "b14106daf7c87a0c1528ad11161055f7be70a3a13466666142e5e96920b5db1a",
-    "publishedOn": "2026-11-23",
+    "version": "2.1.4",
+    "versionCode": 35,
+    "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
+    "tag": "v2.1.4",
+    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
+    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
+    "asset": "UTA-Android-2.1.4.apk",
+    "size": 31421931,
+    "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
+    "publishedOn": "2026-12-07",
     "branch": "android-dev"
   },
   "currentLocalInstall": {
@@ -56,7 +56,7 @@
       "FIX-20261116-092"
     ],
     "lastRemindedOn": "2026-11-18",
-    "userDecision": "用户授权发布 2.1.3，双平台已发布并结转本批两项歌词源修复。"
+    "userDecision": "用户授权发布2.1.4及上传源码，双平台已核验，结转四项；重复歌曲识别留待下次。"
   },
   "items": [
     {
@@ -64,7 +64,7 @@
       "type": "fix",
       "title": "云端默认只添加新歌，保留本机歌曲与学习记录",
       "summary": "云快照按歌曲编号仅新增本机没有的歌曲及对应资料，跳过已有歌曲，保留本机学习进度、个人资料与AI配置；整份覆盖需另选并再次确认。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-01",
       "completedOn": "2026-12-01",
       "verification": [
@@ -80,14 +80,28 @@
         "README.md",
         "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261201-sync-progress"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261201-sync-progress",
+      "releasedOn": "2026-12-07",
+      "release": {
+        "version": "2.1.4",
+        "versionCode": 35,
+        "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
+        "tag": "v2.1.4",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
+        "asset": "UTA-Android-2.1.4.apk",
+        "size": 31421931,
+        "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
+        "publishedOn": "2026-12-07",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261129-106",
       "type": "feature",
       "title": "安卓移除歌词收藏和应用内复习，熟词本独立展示",
       "summary": "主导航直接打开熟词本。歌词选句和选段保留播放与 Anki 制卡入口，旧备份资料保留兼容。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-11-29",
       "completedOn": "2026-11-29",
       "verification": [
@@ -101,14 +115,28 @@
         "src/components/MasteredWords.jsx",
         "README.md"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261129-known-words"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261129-known-words",
+      "releasedOn": "2026-12-07",
+      "release": {
+        "version": "2.1.4",
+        "versionCode": 35,
+        "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
+        "tag": "v2.1.4",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
+        "asset": "UTA-Android-2.1.4.apk",
+        "size": 31421931,
+        "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
+        "publishedOn": "2026-12-07",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261125-104",
       "type": "fix",
       "title": "LRCLIB 歌词搜索暂时超时时自动重试",
       "summary": "对超时、临时连接失败或允许重试的网关错误，用同一关键词重试一次。用户取消、限流和要求等待的响应直接结束。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-11-25",
       "completedOn": "2026-11-25",
       "verification": [
@@ -117,14 +145,28 @@
       "files": [
         "src/lib/onlineLyrics.js",
         "tests/platformLyrics.test.mjs"
-      ]
+      ],
+      "releasedOn": "2026-12-07",
+      "release": {
+        "version": "2.1.4",
+        "versionCode": 35,
+        "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
+        "tag": "v2.1.4",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
+        "asset": "UTA-Android-2.1.4.apk",
+        "size": 31421931,
+        "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
+        "publishedOn": "2026-12-07",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261125-105",
       "type": "fix",
       "title": "酷我歌词优先使用官网播放器接口",
       "summary": "优先通过官网播放器接口获取歌词，普通缺失时通过原有入口补取同一歌曲 ID，避免替换为翻唱、伴奏或其他版本。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-11-25",
       "completedOn": "2026-12-01",
       "verification": [
@@ -133,7 +175,21 @@
       "files": [
         "src/lib/platformLyrics.js",
         "tests/platformLyrics.test.mjs"
-      ]
+      ],
+      "releasedOn": "2026-12-07",
+      "release": {
+        "version": "2.1.4",
+        "versionCode": 35,
+        "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
+        "tag": "v2.1.4",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
+        "asset": "UTA-Android-2.1.4.apk",
+        "size": 31421931,
+        "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
+        "publishedOn": "2026-12-07",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261123-103",
