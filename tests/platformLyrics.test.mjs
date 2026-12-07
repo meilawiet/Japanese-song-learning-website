@@ -1,9 +1,41 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { searchPlatformSongs, fetchPlatformLyrics, parsePlatformJson, mergePlatformTracks, timedTrack, LYRIC_SOURCES } from '../src/lib/platformLyrics.js'
-import { lyricsRecordToFile } from '../src/lib/onlineLyrics.js'
+import { lyricsRecordToFile, searchSyncedLyrics } from '../src/lib/onlineLyrics.js'
 import { parseLrcFile } from '../src/lib/localSongStore.js'
 import { createLearningBackup, inspectLearningBackup, songsFromLearningBackup } from '../src/lib/learningBackup.js'
+
+// 模拟巡检中的单次连接超时，验证重试继承关键词，取消和限流不会重试。
+test('LRCLIB 暂时超时可恢复，取消和 HTTP 429 直接结束', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const result = [{ id: 7, trackName: '测试歌', plainLyrics: '测试歌词' }]
+  const seen = []
+  t.mock.method(globalThis, 'fetch', (url, { signal }) => {
+    seen.push(url)
+    if (seen.length > 1) return Promise.resolve(Response.json(result))
+    return new Promise((_, reject) => signal.addEventListener('abort', () => {
+      reject(new DOMException('超时', 'AbortError'))
+    }, { once: true }))
+  })
+  const pending = searchSyncedLyrics('测试歌')
+  t.mock.timers.tick(10000)
+  assert.equal((await pending)[0].id, 'lrclib:7')
+  assert.equal(seen.length, 2)
+  assert.equal(seen[0], seen[1])
+  t.mock.restoreAll()
+
+  let requests = 0
+  const controller = new AbortController()
+  t.mock.method(globalThis, 'fetch', async () => {
+    requests++
+    if (requests === 1) return new Response(null, { status: 429 })
+    controller.abort()
+    throw new TypeError('网络连接中断')
+  })
+  await assert.rejects(searchSyncedLyrics('测试歌'), /请求过多/)
+  await assert.rejects(searchSyncedLyrics('测试歌', controller.signal), { name: 'AbortError' })
+  assert.equal(requests, 2)
+})
 
 // 只用自创歌词与模拟平台，不把实际返回的商业歌词加入仓库。
 test('网易云三轨获取到文件导入保留纯汉字原文及英语，不以翻译语言猜测轨道', async () => {
@@ -87,20 +119,34 @@ test('酷我官网补取同一歌曲，保留找不到和取消状态', async ()
   const result = await fetchPlatformLyrics(record, undefined, async url => {
     const address = new URL(url)
     requests.push([address.hostname, address.searchParams.get('musicId')])
+    // 网页接口成功但歌词为空时，仍能从同一歌曲的旧入口补取。
+    if (address.pathname.includes('/openapi/')) return { code:200, data:null }
     return address.hostname === 'm.kuwo.cn' ? missing : { status:200, data:{ lrclist:[{time:'1.25',lineLyric:'空を見よう'}] } }
   })
-  assert.deepEqual(requests, [['m.kuwo.cn','12'],['www.kuwo.cn','12']])
+  assert.deepEqual(requests, [['www.kuwo.cn','12'],['m.kuwo.cn','12'],['www.kuwo.cn','12']])
   assert.equal(result.lyrics, '[00:01.250]空を見よう')
+  const thirdHost = []
+  const recovered = await fetchPlatformLyrics(record, undefined, async url => {
+    const address = new URL(url)
+    assert.equal(address.searchParams.get('musicId'), '12')
+    thirdHost.push(address.hostname)
+    if (address.pathname.includes('/openapi/')) return { code:200, data:{lrclist:[]} }
+    if (address.hostname === 'm.kuwo.cn') return missing
+    if (address.hostname === 'www.kuwo.cn') return '网关返回了非 JSON 文本'
+    return { status:200, data:{ lrclist:[{time:'2',lineLyric:'テスト'}] } }
+  })
+  assert.deepEqual(thirdHost, ['www.kuwo.cn','m.kuwo.cn','www.kuwo.cn','kuwo.cn'])
+  assert.equal(recovered.lyrics, '[00:02.000]テスト')
   let missingRequests = 0
   await assert.rejects(fetchPlatformLyrics(record, undefined, async () => {
     missingRequests++
     return missing
   }), /没有返回可用歌词/)
-  assert.equal(missingRequests, 3)
+  assert.equal(missingRequests, 4)
   let deniedRequests = 0
   await assert.rejects(fetchPlatformLyrics(record, undefined, async () => {
     deniedRequests++
-    return { status:403 }
+    return { code:403 }
   }), /没有返回可用歌词/)
   assert.equal(deniedRequests, 1)
   const controller = new AbortController()
@@ -111,6 +157,17 @@ test('酷我官网补取同一歌曲，保留找不到和取消状态', async ()
     return missing
   }), {name:'AbortError'})
   assert.equal(cancelledRequests, 1)
+})
+
+test('酷我优先读取网页播放器接口的同一歌曲，旧接口不可用也可导入', async () => {
+  const requests = []
+  const result = await fetchPlatformLyrics({ provider:'kuwo', platformId:'12', title:'原创', artist:'UTA' }, undefined, async url => {
+    requests.push(url)
+    if (!url.includes('/openapi/')) return {status:301}
+    return {code:200, data:{lrclist:[{time:'1.75',lineLyric:'空を見よう'}]}}
+  })
+  assert.deepEqual(requests, ['https://www.kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=12'])
+  assert.equal(result.lyrics, '[00:01.750]空を見よう')
 })
 
 // 模拟酷我旧参数只返回一个翻奏版本，网页参数返回完整候选；同名不同 ID 不能误去重。

@@ -77,8 +77,10 @@ android {
         // 旧正式版：versionCode 31 / versionName "2.1.0"。
         // 旧正式版：versionCode 32 / versionName "2.1.1"。
         // 旧正式版：versionCode 33 / versionName "2.1.2"。
-        versionCode 34
-        versionName "2.1.3"
+        // 旧正式版保留对照：versionCode 34 / versionName "2.1.3"。
+        // 中文说明：本批四项更新递增版本编号，支持保留资料覆盖安装。
+        versionCode 35
+        versionName "2.1.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

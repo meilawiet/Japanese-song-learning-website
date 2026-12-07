@@ -446,6 +446,8 @@ body { background:radial-gradient(circle at 8% 4%,rgba(252,217,184,.45),transpar
 .backup-warning svg { flex:0 0 auto; margin-top:2px; }
 .backup-dialog .library-backup-error { color:#b94e35; }
 .backup-dialog-actions { display:flex; justify-content:flex-end; gap:9px; margin-top:22px; }
+/* 中文说明：云端导歌增加独立覆盖入口，窄屏按钮换行，避免挤出手机屏幕。 */
+.backup-dialog-actions { flex-wrap:wrap; }
 .backup-dialog-actions button { display:flex; align-items:center; gap:5px; padding:9px 12px; border:1px solid #315b4e; color:#315b4e; background:transparent; font-size:11px; }
 .backup-dialog-actions button:last-child { color:#fff; background:#315b4e; }
 .backup-dialog-actions button:disabled { cursor:wait; opacity:.6; }

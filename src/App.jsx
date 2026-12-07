@@ -13,13 +13,10 @@ import AndroidHome, { AndroidBottomNav } from './android-ui/AndroidHome.jsx'
 import AndroidHelp from './android-ui/AndroidHelp.jsx'
 // 安卓三主页采用跟手滑动容器，歌词/歌曲库等内页继续使用原路由。
 import AndroidHomePager from './components/AndroidHomePager.jsx'
-// 初版复习本支持单句/连续多句；收藏与掌握状态独立，沿用学习备份存储。
-import ReviewBook from './components/ReviewBook'
 import MasteredWords from './components/MasteredWords'
 import AnkiCardDialog from './components/AnkiCardDialog'
 import {describeMasteredWord,isMasteredWord,masteredWordKey,masteredWordsForLine,readMasteredWords,saveMasteredWords} from './lib/masteredWords'
 // 原长按多句选择已移除：import ReviewCollector from './components/ReviewCollector'
-import {addReviewUnit,createReviewUnit,reviewKey} from './lib/reviewBook.js'
 import AndroidSongLibrary from './components/AndroidSongLibrary'
 import DeleteSongDialog from './components/DeleteSongDialog'
 import AndroidSingAlong from './components/AndroidSingAlong'
@@ -254,7 +251,6 @@ export default function App() {
   // 旧网页入口：useState('lesson')；安卓改为从三栏首页的“学习”页启动。
   const [activePage, setActivePage] = useState(IS_ANDROID_APP ? 'mobile-learn' : 'lesson')
   const [mobileTab, setMobileTab] = useState('learn')
-  const [reviewHomeVisible,setReviewHomeVisible]=useState(true)
   // 安卓页面原先只切换组件状态，系统返回键因此直接退出；现在记录实际访问顺序。
   const androidRouteRef = useRef({ page: IS_ANDROID_APP ? 'mobile-learn' : 'lesson', tab: 'learn' })
   const androidBackStackRef = useRef([])
@@ -369,7 +365,6 @@ export default function App() {
   // 制卡保存的是打开时的歌词范围，播放跳句不会替换用户选择。
   const [ankiSelection,setAnkiSelection]=useState(null)
   // 原长按收藏弹窗状态：const [reviewCollection,setReviewCollection]=useState(null)
-  const [reviewDetailOpen,setReviewDetailOpen]=useState(false)
   const [editingLyric, setEditingLyric] = useState(null)
   const [lyricEditSaving, setLyricEditSaving] = useState(false)
   const lyricPressRef = useRef(null)
@@ -707,7 +702,7 @@ export default function App() {
     if (!unifiedStudy) return undefined
     const gesture = new LyricTapGesture({
       // 无时间轴仍允许阅读选句；可播放时由控制器决定段首，不能用被点句覆盖它。
-      // 纯歌词也能双击收藏；选区外单击仅退出，不同时选中或播放另一句。
+      // 纯歌词也能双击为 Anki 选择例句，选区外单击只退出选区。
       onSingle: id => {
         if(timestampEditing){selectTimestampLine(id);return}
         if (!study.transport.state.ready) {
@@ -717,7 +712,7 @@ export default function App() {
       },
       onDouble: id => {
         if(timestampEditing){selectTimestampRange(id);return}
-        // 原缺时间戳时直接返回；现在允许选句/选段收藏，播放仍由ready严格限制。
+        // 缺少时间戳时仍允许为 Anki 选句，播放由 ready 控制。
         // if (!study.transport.state.ready) { setToast('歌词缺少完整时间戳，补全后可选段播放。'); return }
         setSentenceExplanationOpen(null)
         study.transport.doubleTapLine(id)
@@ -774,9 +769,6 @@ export default function App() {
       ...token,reading:corrections[correctionKey(activeSong.id,sentenceExplanationOpen.line.id,token.index)]??token.reading,
     })),
   } : {}
-  const reviewMasteryProps = {
-    masteredWords,onMasterWord:masterWord,onOpenMasteredWords:()=>navigateAndroid('mastered-words','review'),
-  }
   const activeLineReading = activeLanguage!=='ja'?'':getLineReading(activeAnnotation?.tokens, corrections, activeSong.id, activeLine.id, readingStyle, activeLine.romaji)
   const activeTokens = useMemo(
     () => activeAnnotation?.tokens || fallbackTokens(activeLine.text),
@@ -1167,20 +1159,19 @@ export default function App() {
       else next.delete(lineId)
       return { ...previous, [activeSong.id]: [...next] }
     })
-    setReviewItems((previous) => {
-      // 安卓“还要再练”加入复习本，学会也不自动移除已收藏单元；网页旧逻辑保留。
-      if(IS_ANDROID_APP)return learned?previous:addReviewUnit(previous,createReviewUnit(activeSong,lineId))
+    // 练习产生的待复习句仅写入网页端清单。
+    if (!IS_ANDROID_APP) setReviewItems((previous) => {
       const remaining = previous.filter((item) => !(item.songId === activeSong.id && item.lineId === lineId))
       return learned ? remaining : [...remaining, { songId: activeSong.id, lineId, text: line.text }]
     })
     if (practicePosition + 1 < practiceSessionLineIds.length) {
       goToPracticePosition(practicePosition + 1)
-      setToast(learned ? '已标记掌握，继续下一句。' : '已加入复习清单，继续下一句。')
+      setToast(learned ? '已标记掌握，继续下一句。' : IS_ANDROID_APP ? '继续下一句。' : '已加入复习清单，继续下一句。')
     } else {
       stopLinePlayback()
       setPracticePosition(practiceSessionLineIds.length)
       setPracticeRevealed(false)
-      setToast(learned ? '本轮练习完成。' : '本轮练习完成，错句已加入复习清单。')
+      setToast(learned || IS_ANDROID_APP ? '本轮练习完成。' : '本轮练习完成，错句已加入复习清单。')
     }
   }
 
@@ -1257,11 +1248,7 @@ export default function App() {
   }
 
   function showReviewQueue() {
-    if (IS_ANDROID_APP) {
-      navigateAndroid('review-list', 'review')
-      window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: 'instant' }))
-      return
-    }
+    if (IS_ANDROID_APP) return
     setActivePage('lesson')
     window.requestAnimationFrame(() => document.getElementById('review-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -1812,16 +1799,25 @@ export default function App() {
     }
   }
 
-  async function restoreLearningData() {
+  // 原入口：async function restoreLearningData() {
+  // 中文说明：云端默认新增歌曲，整份覆盖仍需选择独立入口并再次确认。
+  async function restoreLearningData(mode = 'add') {
     if (!backupPreview || backupBusy) return
-    if (!window.confirm('这会用备份中的歌曲和学习记录覆盖当前浏览器的数据。建议先导出当前备份。确定继续吗？')) return
+    // 原所有入口均覆盖：if (!window.confirm('这会用备份中的歌曲和学习记录覆盖当前浏览器的数据。建议先导出当前备份。确定继续吗？')) return
+    const addOnly = backupPreview.cloudCatalog && mode !== 'replace'
+    if (!addOnly && !window.confirm('整份覆盖会替换本机全部歌曲和学习记录，手机新增进度可能丢失。建议先备份。确定继续整份覆盖吗？')) return
     setBackupBusy('restore')
     setBackupError('')
     const previousStorage = Object.fromEntries(Object.values(BACKUP_STORAGE_KEYS).map((key) => [key, localStorage.getItem(key)]))
     let previousSongs = null
     try {
       const { manifest } = backupPreview
-      if(backupPreview.extras){await restoreCloudData(backupPreview);window.location.reload();return}
+      // 原云端一律覆盖：if(backupPreview.extras){await restoreCloudData(backupPreview);window.location.reload();return}
+      if (backupPreview.extras) {
+        const result = await withWebDavLock(() => restoreCloudData(backupPreview, { mode: addOnly ? 'add' : 'replace' }))
+        if (addOnly && !result.added) { setBackupPreview(null); setBackupBusy(''); setToast('没有新歌，本机歌曲和学习记录已保留。'); return }
+        window.location.reload(); return
+      }
       const restoredStorage = {
         [PROGRESS_KEY]: JSON.stringify(manifest.progress),
         [ANNOTATION_KEY]: JSON.stringify(manifest.annotations),
@@ -2189,22 +2185,13 @@ export default function App() {
   }
 
   function toggleReview() {
-    if(IS_ANDROID_APP){collectReview(createReviewUnit(activeSong,activeLine.id));return}
+    if (IS_ANDROID_APP) return
     setReviewItems((previous) => hasReview
       ? previous.filter((item) => !(item.songId === activeSong.id && item.lineId === activeLine.id))
       : [...previous, { songId: activeSong.id, lineId: activeLine.id, text: activeLine.text }])
     if (!hasReview) setLearnedBySong((previous) => ({ ...previous, [activeSong.id]: (previous[activeSong.id] || []).filter((lineId) => lineId !== activeLine.id) }))
     setToast(hasReview ? '已移出复习清单。' : '本句已加入今日复习。')
   }
-
-  // 精确匹配所选行编号去重，不按歌词文字合并重复副歌，也不取消原有掌握记录。
-  function collectReview(unit){
-    const exists=reviewItems.some(item=>reviewKey(item)===reviewKey(unit))
-    setReviewItems(previous=>addReviewUnit(previous,unit))
-    setToast(exists?'这个复习单元已在复习本中。':`已将${unit.lineIds.length>1?unit.lineIds.length+'行歌词':'本句'}加入复习本。`)
-  }
-  // 现有播放选段可以超过收藏上限；超限只提示，不让事件异常影响学习页面。
-  function collectReviewRange(song,start,end){try{collectReview(createReviewUnit(song,start,end))}catch(error){setToast(error.message||'无法收藏这段歌词。')}}
 
   function saveCorrection() {
     const nextReading = draftReading.trim()
@@ -2410,7 +2397,7 @@ export default function App() {
     </div>}
     {/* 长按后只露出编辑入口；完整编辑窗口按需打开。 */}
     {/* 长按抬手会产生一次兼容点击；短暂忽略背景点击，避免刚弹出的菜单自动关闭。 */}
-    {/* 长按只用于编辑；单句和多句收藏统一放在双击选区工具栏。 */}
+    {/* 歌词长按菜单保留编辑和可用的 Anki 制卡入口。 */}
     {ankiSelection&&<AnkiCardDialog {...ankiSelection} onClose={()=>setAnkiSelection(null)} onSaved={message=>{setAnkiSelection(null);setToast(message)}}/>}
     {lyricEditMenu && <div className="lyric-edit-menu-backdrop" onClick={() => { if (Date.now() >= lyricPressSuppressionRef.current) setLyricEditMenu(null) }}><div className="lyric-edit-menu" role="dialog" aria-label="歌词操作" onClick={event=>event.stopPropagation()}><button type="button" onClick={()=>{setEditingLyric(lyricEditMenu);setLyricEditMenu(null)}}><Pencil size={18}/>编辑</button>{hasAnkiEntries(lyricEditMenu.lineId)&&<button type="button" onClick={()=>openAnkiCard(lyricEditMenu.lineId)}>加入 Anki</button>}<button type="button" onClick={()=>setLyricEditMenu(null)}>取消</button></div></div>}
     {editingLyric && (() => {
@@ -2427,7 +2414,7 @@ export default function App() {
     {/* 原条件仅隐藏三个主页的品牌栏：!(IS_ANDROID_APP && activePage.startsWith('mobile-'))。 */}
     {/* 安卓歌曲库也由自身标题承担页头，去掉顶部UTA栏后内容自然上移；网页沿用原页头。 */}
     {/* 原先独立页面只为歌曲库隐藏品牌栏；帮助也使用自己的标题栏。 */}
-    {!(IS_ANDROID_APP && (activePage.startsWith('mobile-') || ['library', 'help', 'mastered-words'].includes(activePage))) && <header className={`topbar ${IS_ANDROID_APP ? `android-topbar ${['lesson', 'sing-along'].includes(activePage) ? 'study-topbar-hidden' : ''}` : ''}`}>
+    {!(IS_ANDROID_APP && (activePage.startsWith('mobile-') || ['library', 'help'].includes(activePage))) && <header className={`topbar ${IS_ANDROID_APP ? `android-topbar ${['lesson', 'sing-along'].includes(activePage) ? 'study-topbar-hidden' : ''}` : ''}`}>
       <button className="brand" type="button" onClick={showLessonPage} aria-label="UTA 首页"><span className="brand-mark">う</span><span>UTA<span className="brand-dot">.</span></span></button>
       {/* 旧网页顶部导航保留；安卓使用下方固定的三按钮导航。 */}
       {!IS_ANDROID_APP && <nav className="main-nav" aria-label="主导航"><button className={activePage === 'lesson' ? 'active' : ''} type="button" onClick={showLessonPage}>发音学习</button><button className={activePage === 'library' ? 'active' : ''} type="button" onClick={() => showLibraryPage()}>歌曲库</button><button type="button" onClick={showReviewQueue}>复习</button></nav>}
@@ -2441,7 +2428,7 @@ export default function App() {
     {sentenceDeleteTarget&&<SentenceDeleteDialog whole={sentenceDeleteTarget.lineId==null} onCancel={()=>setSentenceDeleteTarget(null)} onConfirm={()=>deleteSentenceAnalysis(sentenceDeleteTarget)}/>}
     {/* 首页连续空闲才允许提醒；更新、导入、编辑、练习与各类面板均优先。 */}
     {IS_ANDROID_APP && <CommunityInvite routeKey={`${activePage}:${mobileTab}`} eligible={
-      !feedbackInviteVisible && !reviewDetailOpen && !needsLearningOnboarding && activePage.startsWith('mobile-') && localSongsReady && !androidLaunchVisible &&
+      !feedbackInviteVisible && !needsLearningOnboarding && activePage.startsWith('mobile-') && localSongsReady && !androidLaunchVisible &&
       !practiceActive && !study.playing && !study.busy && playingLineId === null && !singAlongPlaying &&
       !settingsOpen && !importOpen && !importBusy && !importPreparing && !importDraft &&
       !songPickerOpen && !songToDelete && !deletingSongId && !backupBusy && !backupPreview && !computerShare &&
@@ -2458,7 +2445,6 @@ export default function App() {
       {/* 首页反馈卡片优先于旧QQ群提醒；启动图、新手/更新、导入及设置不提前消耗机会。 */}
       {/* 独立帮助路由复用安卓返回栈，返回到「我的」。 */}
       {IS_ANDROID_APP && activePage === 'help' && <AndroidHelp onBack={goBackAndroid} />}
-      {IS_ANDROID_APP && activePage === 'mastered-words' && <MasteredWords words={masteredWords} onRemove={removeMasteredWord} onBack={goBackAndroid} />}
       {IS_ANDROID_APP&&<FeedbackInvite onVisibleChange={setFeedbackInviteVisible} enabled={activePage==='mobile-learn'&&!androidLaunchVisible&&localSongsReady&&!needsLearningOnboarding&&!settingsOpen&&!importOpen&&!importBusy&&!importPreparing&&!backupPreview&&!computerShare&&!appUpdates.checking&&!appUpdates.prompt&&!appUpdates.installing&&!appUpdates.downloadState.busy}/>}
       {/* 安卓三屏首页按确认稿呈现，模式卡片只负责进入现有功能。 */}
     {/* 复习主页接入三层复习本，其他主页保持原入口；原实现保留：
@@ -2467,13 +2453,12 @@ export default function App() {
       {/* 原三个主页分别按路由挂载，切换时没有连续画面；完整旧渲染保留：
       {IS_ANDROID_APP && activePage.startsWith('mobile-') && activePage!=='mobile-review' && <AndroidHome songs={allSongs} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab={mobileTab} recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}}/>}
       */}
-      {IS_ANDROID_APP&&activePage.startsWith('mobile-')&&<AndroidHomePager tab={mobileTab} onSelect={showMobileTab} enabled={!androidLaunchVisible&&!settingsOpen&&!feedbackInviteVisible&&!needsLearningOnboarding&&!appUpdates.prompt&&!importOpen&&(mobileTab!=='review'||reviewHomeVisible)} expanded={reviewDetailOpen} nested={!reviewHomeVisible}>{{
+      {IS_ANDROID_APP&&activePage.startsWith('mobile-')&&<AndroidHomePager tab={mobileTab} onSelect={showMobileTab} enabled={!androidLaunchVisible&&!settingsOpen&&!feedbackInviteVisible&&!needsLearningOnboarding&&!appUpdates.prompt&&!importOpen}>{{
         learn:<AndroidHome songs={allSongs} recentSongIds={recentSongIds} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab="learn" recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}}/>,
-        review:<ReviewBook {...reviewMasteryProps} songs={allSongs} items={reviewItems} onItemsChange={setReviewItems} artworkFor={artworkForSong} audioFor={song=>song.isLocal?localAudioUrls[song.id]||'':song.audioFile?import.meta.env.BASE_URL+song.audioFile.split('/').map(encodeURIComponent).join('/'):''} sentenceCache={sentenceExplanationsBySong} annotations={annotationsBySong} meaningOverrides={meaningOverrides} corrections={corrections} level={japaneseLevel} songSettings={songSettings} defaultReadingStyle={defaultReadingStyle} onReadingSettings={(id,patch)=>updateLearningMap('songSettings',previous=>({...previous,[id]:{...previous?.[id],...patch}}),true)} onDetailChange={setReviewDetailOpen} onHomeChange={setReviewHomeVisible} active={mobileTab==='review'} onOpenSong={(id,lineId)=>{chooseSongFromLibrary(id);setActiveLineId(lineId)}}/>,
+        // 沿用底栏和左右滑动的页序，第二页直接展示熟词本。
+        review:<MasteredWords words={masteredWords} onRemove={removeMasteredWord}/>,
         mine:<AndroidHome songs={allSongs} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab="mine" recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}} onOpenHelp={()=>navigateAndroid('help','mine')}/>
       }}</AndroidHomePager>}
-      {/* 独立复习入口沿用同一songSettings；主页中的ReviewBook由滑动容器持有。 */}
-      {IS_ANDROID_APP&&activePage==='review-list'&&<ReviewBook {...reviewMasteryProps} songs={allSongs} items={reviewItems} onItemsChange={setReviewItems} artworkFor={artworkForSong} audioFor={song=>song.isLocal?localAudioUrls[song.id]||'':song.audioFile?import.meta.env.BASE_URL+song.audioFile.split('/').map(encodeURIComponent).join('/'):''} sentenceCache={sentenceExplanationsBySong} annotations={annotationsBySong} meaningOverrides={meaningOverrides} corrections={corrections} level={japaneseLevel} songSettings={songSettings} defaultReadingStyle={defaultReadingStyle} onReadingSettings={(id,patch)=>updateLearningMap('songSettings',previous=>({...previous,[id]:{...previous?.[id],...patch}}),true)} onDetailChange={setReviewDetailOpen} onOpenSong={(id,lineId)=>{chooseSongFromLibrary(id);setActiveLineId(lineId)}}/>}
       {/* 旧主页复习渲染已由上方滑动容器接管，保留对照：
       {IS_ANDROID_APP&&(activePage==='mobile-review'||activePage==='review-list')&&<ReviewBook songs={allSongs} items={reviewItems} onItemsChange={setReviewItems} artworkFor={artworkForSong} audioFor={song=>song.isLocal?localAudioUrls[song.id]||'':song.audioFile?import.meta.env.BASE_URL+song.audioFile.split('/').map(encodeURIComponent).join('/'):''} sentenceCache={sentenceExplanationsBySong} annotations={annotationsBySong} meaningOverrides={meaningOverrides} corrections={corrections} level={japaneseLevel} songSettings={songSettings} defaultReadingStyle={defaultReadingStyle} onReadingSettings={(id,patch)=>updateLearningMap('songSettings',previous=>({...previous,[id]:{...previous?.[id],...patch}}),true)} onDetailChange={setReviewDetailOpen} onOpenSong={(id,lineId)=>{chooseSongFromLibrary(id);setActiveLineId(lineId)}}/>}
       */}
@@ -2557,7 +2542,7 @@ export default function App() {
               <p className="guided-prompt">先听原声，自己读一遍，并猜猜这句的意思。答案在你点击前不会显示。</p>
               <div className="guided-listen"><button type="button" disabled={!playbackReady} onClick={() => playLine(activeLine.id)}>{playingLineId === activeLine.id ? <Pause size={14} /> : <Play size={14} />} {playingLineId === activeLine.id ? '暂停原声' : '听这一句'}</button><span>{audioUrl ? `当前 ${playbackRate}× 速度` : '这首歌尚无音频'}</span></div>
               {audioError && <p className="guided-error" role="alert">{audioError}</p>}
-              {practiceRevealed ? <div className="guided-answer" aria-live="polite"><span>读音</span><p lang={readingLang}>{activeLineReading || '自动读音尚未准备好，请先到校对页面确认。'}</p><span>中文释义</span><p>{activeLine.translation || '原 LRC 未提供中文译文，请结合词汇理解这一句。'}</p><button className="guided-sentence-explain" type="button" aria-expanded={sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id} aria-controls={`guided-sentence-analysis-${activeSong.id}-${activeLine.id}`} onClick={() => showSentenceExplanation(activeLine)}><Sparkles size={13} /> {sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id ? '收起整句解析' : '查看整句解析'}</button>{sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id && <SentenceAnalysis explanation={sentenceExplanationOpen.explanation} id={`guided-sentence-analysis-${activeSong.id}-${activeLine.id}`} line={activeLine} entry={sentenceExplanationOpen.entry} stale={!hasCachedSentenceExplanation(currentSentenceCache,activeLine,activeLanguage)} currentLevel={japaneseLevel} earlierExpressions={earlierExpressions} {...sentenceMasteryProps} onAddAnki={IS_ANDROID_APP&&activeLanguage==='ja'?(word,target)=>openAnkiCard(target.id,target.id,word):undefined} teachingMode={IS_ANDROID_APP ? teachingMode : undefined} busy={Boolean(sentenceExplanationJob)} onDelete={()=>setSentenceDeleteTarget({songId:activeSong.id,lineId:activeLine.id})} onRegenerate={()=>regenerateSentence(activeLine)} />}<div className="guided-grade"><button type="button" onClick={() => gradePracticeLine(false)}>还要再练 · 加入复习</button><button type="button" onClick={() => gradePracticeLine(true)}>我会了 · 下一句 <Check size={14} /></button></div></div> : <button className="guided-reveal" type="button" disabled={!activeLineReading} onClick={() => setPracticeRevealed(true)}>{activeLineReading ? '揭晓读音与译文' : annotationError || '正在准备自动读音…'}</button>}
+              {practiceRevealed ? <div className="guided-answer" aria-live="polite"><span>读音</span><p lang={readingLang}>{activeLineReading || '自动读音尚未准备好，请先到校对页面确认。'}</p><span>中文释义</span><p>{activeLine.translation || '原 LRC 未提供中文译文，请结合词汇理解这一句。'}</p><button className="guided-sentence-explain" type="button" aria-expanded={sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id} aria-controls={`guided-sentence-analysis-${activeSong.id}-${activeLine.id}`} onClick={() => showSentenceExplanation(activeLine)}><Sparkles size={13} /> {sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id ? '收起整句解析' : '查看整句解析'}</button>{sentenceExplanationOpen?.songId === activeSong.id && sentenceExplanationOpen.line.id === activeLine.id && <SentenceAnalysis explanation={sentenceExplanationOpen.explanation} id={`guided-sentence-analysis-${activeSong.id}-${activeLine.id}`} line={activeLine} entry={sentenceExplanationOpen.entry} stale={!hasCachedSentenceExplanation(currentSentenceCache,activeLine,activeLanguage)} currentLevel={japaneseLevel} earlierExpressions={earlierExpressions} {...sentenceMasteryProps} onAddAnki={IS_ANDROID_APP&&activeLanguage==='ja'?(word,target)=>openAnkiCard(target.id,target.id,word):undefined} teachingMode={IS_ANDROID_APP ? teachingMode : undefined} busy={Boolean(sentenceExplanationJob)} onDelete={()=>setSentenceDeleteTarget({songId:activeSong.id,lineId:activeLine.id})} onRegenerate={()=>regenerateSentence(activeLine)} />}<div className="guided-grade"><button type="button" onClick={() => gradePracticeLine(false)}>{IS_ANDROID_APP ? '下一句' : '还要再练 · 加入复习'}</button><button type="button" onClick={() => gradePracticeLine(true)}>我会了 · 下一句 <Check size={14} /></button></div></div> : <button className="guided-reveal" type="button" disabled={!activeLineReading} onClick={() => setPracticeRevealed(true)}>{activeLineReading ? '揭晓读音与译文' : annotationError || '正在准备自动读音…'}</button>}
               <div className="guided-navigation"><button type="button" disabled={practicePosition === 0} onClick={() => goToPracticePosition(practicePosition - 1)}>← 上一句</button><button type="button" disabled={practicePosition + 1 >= practiceSessionLineIds.length} onClick={() => goToPracticePosition(practicePosition + 1)}>跳过这一句 →</button></div>
             </>}
           </section>}
@@ -2567,12 +2552,8 @@ export default function App() {
           {reviewNeeded > 0 && <p className="annotation-tip warn"><CircleAlert size={13} /> 有 {reviewNeeded} 个词典未能确定读音，请优先人工校对。</p>}
           {aiError && <p className="annotation-tip ai-error"><CircleAlert size={13} /> {aiError}</p>}
           {aiReview && <p className="ai-review-summary"><Sparkles size={13} /> AI 已复核 {aiReview.reviewed_token_count} 个词素：{pendingAiSuggestions.length ? <>还有 {pendingAiSuggestions.length} 处待处理建议，<button type="button" onClick={() => document.getElementById('ai-review-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>查看全部</button></> : aiReview.suggestions?.length ? '所有建议均已处理。' : '未发现明显异常；仍建议以原唱为准。'}</p>}
-          {/* 已选播放范围可一键收藏，长按段内仍不触发编辑或掌握操作。 */}
-          {/* 原工具栏只在完整范围出现：{unifiedStudy&&study.range&&<div className="review-range-collect"><span>第{study.range.startIndex+1}–{study.range.endIndex+1}行</span><button type="button" onClick={()=>collectReviewRange(activeSong,study.range.startId,study.range.endId)}><Plus size={16}/>收藏本段</button></div>} */}
-          {/* 首次双击显示收藏本句；第二次双击确定范围后改为收藏本段，不自动播放或退出选区。 */}
-          {timestampEditing&&<p className="timestamp-selection-note" id="timestamp-selection-note" role="status">{timestampSelectedRange?`已选第${timestampSelectedRange.startIndex+1}–${timestampSelectedRange.endIndex+1}句，共${timestampSelectedLines.length}句；单击歌词可恢复单句调整。`:timestampSession.anchorId!=null?`已选起点第${activeSong.lines.findIndex(line=>line.id===timestampSession.anchorId)+1}句，请双击终点句。`:'双击起点句，再双击终点句，可批量调整这一段时间戳。'}</p>}
-          {/* 原复习收藏条在时间戳模式不挂载，两个选区互相独立。 */}
-          {!timestampEditing&&unifiedStudy&&(study.range||study.rangeAnchorId!=null)&&<div className="review-range-collect"><span>{study.range?`第${study.range.startIndex+1}–${study.range.endIndex+1}行`:`第${activeSong.lines.findIndex(line=>line.id===study.rangeAnchorId)+1}行`}</span><button type="button" onClick={()=>collectReviewRange(activeSong,study.range?.startId??study.rangeAnchorId,study.range?.endId??study.rangeAnchorId)}><Plus size={16}/>{study.range?'收藏本段':'收藏本句'}</button>{hasAnkiEntries(study.range?.startId??study.rangeAnchorId,study.range?.endId??study.rangeAnchorId)&&<button type="button" onClick={()=>openAnkiCard(study.range?.startId??study.rangeAnchorId,study.range?.endId??study.rangeAnchorId)}>加入 Anki</button>}</div>}
+          {/* 双击选区只用于播放范围与 Anki 制卡，时间戳编辑保留独立选区。 */}
+          {!timestampEditing&&unifiedStudy&&(study.range||study.rangeAnchorId!=null)&&<div className="review-range-collect"><span>{study.range?`第${study.range.startIndex+1}–${study.range.endIndex+1}行`:`第${activeSong.lines.findIndex(line=>line.id===study.rangeAnchorId)+1}行`}</span>{hasAnkiEntries(study.range?.startId??study.rangeAnchorId,study.range?.endId??study.rangeAnchorId)&&<button type="button" onClick={()=>openAnkiCard(study.range?.startId??study.rangeAnchorId,study.range?.endId??study.rangeAnchorId)}>加入 Anki</button>}</div>}
           <div className="lyrics-list">
             {/* 原 map 只接收 line；数组位置用于判断选段，不能假定句子 id 连续。 */}
             {activeSong.lines.map((line, lineIndex) => {
@@ -2629,8 +2610,8 @@ export default function App() {
             <ol>{pendingAiSuggestions.map((suggestion) => <li className={suggestion.line_id === activeLine.id && suggestion.token_index === focusToken.index ? 'current' : ''} key={`${suggestion.line_id}-${suggestion.token_index}`}><button type="button" onClick={() => jumpToAiSuggestion(suggestion)}><span>第 {activeSong.lines.find((line) => line.id === suggestion.line_id)?.displayNumber} 句 · {suggestion.surface}</span><small>{displayReading(suggestion.original_reading, readingStyle)} <ChevronRight size={11} /> {displayReading(suggestion.suggested_reading, readingStyle)}</small></button></li>)}</ol>
           </section>}
           <div className="word-context"><span>所在句子</span><p>{activeLine.text}</p><small>点击歌词中的其他词，可继续逐词校对。</small></div>
-          <div className="practice-checklist"><span>校对建议</span><p>① 先确认自动读音是否合理<br />② 歌词特殊读法按原唱实际修正<br />③ 将有疑问的整句加入复习</p></div>
-          <button className={`review-button ${hasReview ? 'added' : ''}`} onClick={toggleReview} type="button">{hasReview ? <><Check size={13} /> 已加入今日复习</> : <><Plus size={13} /> 加入今日复习</>}</button>
+          <div className="practice-checklist"><span>校对建议</span><p>① 先确认自动读音是否合理<br />② 歌词特殊读法按原唱实际修正{!IS_ANDROID_APP && <><br />③ 将有疑问的整句加入复习</>}</p></div>
+          {!IS_ANDROID_APP && <button className={`review-button ${hasReview ? 'added' : ''}`} onClick={toggleReview} type="button">{hasReview ? <><Check size={13} /> 已加入今日复习</> : <><Plus size={13} /> 加入今日复习</>}</button>}
         </aside>}
       </section>
 
@@ -2704,7 +2685,7 @@ export default function App() {
     {/* 复习详情用评价栏，歌曲和单元列表保留原底部导航；原实现保留：
     {IS_ANDROID_APP && !unifiedStudy && <AndroidBottomNav activeTab={mobileTab} onSelect={showMobileTab} />}
     */}
-    {IS_ANDROID_APP&&activePage.startsWith('mobile-')&&!unifiedStudy&&!(reviewDetailOpen&&(activePage==='mobile-review'||activePage==='review-list'))&&<AndroidBottomNav activeTab={mobileTab} onSelect={showMobileTab}/>}
+    {IS_ANDROID_APP&&activePage.startsWith('mobile-')&&!unifiedStudy&&<AndroidBottomNav activeTab={mobileTab} onSelect={showMobileTab}/>}
 
     {/* 旧调用未传入当前封面：
     {editingDetailsSong && <SongDetailsEditor key={editingDetailsSong.id} song={editingDetailsSong} onClose={() => { if (!editingDetailsBusy) setEditingDetailsSong(null) }} onSave={saveSongDetails} busy={editingDetailsBusy} />}
@@ -2734,9 +2715,12 @@ export default function App() {
       <dl className="backup-summary"><div><dt>备份时间</dt><dd>{new Date(backupPreview.manifest.createdAt).toLocaleString('zh-CN')}</dd></div><div><dt>导入歌曲</dt><dd>{backupPreview.manifest.songs.length} 首（{backupPreview.cloudCatalog?'歌词已包含，音频按首下载':'含音频'}）</dd></div><div><dt>读音修正</dt><dd>{Object.keys(backupPreview.manifest.progress.corrections).length} 处</dd></div><div><dt>待复习句</dt><dd>{backupPreview.manifest.progress.reviewItems.length} 句</dd></div><div><dt>文件大小</dt><dd>{(backupPreview.cloudFile?.size??backupPreview.file.size)/1048576 < .1 ? '< 0.1' : ((backupPreview.cloudFile?.size??backupPreview.file.size)/1048576).toFixed(1)} MB</dd></div></dl>
       */}
       <dl className="backup-summary"><div><dt>备份时间</dt><dd>{new Date(backupPreview.manifest.createdAt).toLocaleString('zh-CN')}</dd></div><div><dt>导入歌曲</dt><dd>{backupPreview.manifest.songs.length} 首（{backupPreview.cloudCatalog?'歌词已包含，音频按首下载':'含音频'}）</dd></div><div><dt>读音修正</dt><dd>{Object.keys(backupPreview.manifest.progress.corrections).length} 处</dd></div><div><dt>复习单元</dt><dd>{backupPreview.manifest.progress.reviewItems.length} 个</dd></div><div><dt>文件大小</dt><dd>{(backupPreview.cloudFile?.size??backupPreview.file.size)/1048576 < .1 ? '< 0.1' : ((backupPreview.cloudFile?.size??backupPreview.file.size)/1048576).toFixed(1)} MB</dd></div></dl>
-      <p className="backup-warning"><CircleAlert size={16} /> 恢复会替换当前浏览器中的网页导入歌曲和学习数据，包括已掌握句子、读音修正与复习清单。建议先导出当前数据。</p>
+      {/* 原提示保留对照：<p className="backup-warning">恢复会替换当前浏览器中的网页导入歌曲和学习数据，包括已掌握句子、读音修正与复习清单。建议先导出当前数据。</p> */}
+      {/* 中文说明：云端默认新增，已有歌曲ID相同则跳过；不按歌名猜测身份。 */}
+      <p className="backup-warning"><CircleAlert size={16} /> {backupPreview.cloudCatalog ? `默认只添加新歌，保留本机已有歌曲和全部学习记录。按歌曲编号识别，本次可添加 ${backupPreview.manifest.songs.filter(song => !localSongs.some(local => local.id === song.id)).length} 首；同一编号的已有歌曲不更新。个人资料与 AI 配置保持本机设置。` : '恢复会替换当前歌曲和学习数据，建议先导出当前数据。'}</p>
       {backupError && <p className="library-backup-error" role="alert">{backupError}</p>}
-      <div className="backup-dialog-actions"><button type="button" disabled={backupBusy === 'restore'} onClick={() => { setBackupPreview(null); setBackupError('') }}>取消</button><button type="button" disabled={backupBusy === 'restore'} onClick={restoreLearningData}>{backupBusy === 'restore' ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />}{backupBusy === 'restore' ? '正在恢复…' : '覆盖当前数据并恢复'}</button></div>
+      {/* 原操作：<div className="backup-dialog-actions"><button onClick={restoreLearningData}>覆盖当前数据并恢复</button></div> */}
+      <div className="backup-dialog-actions"><button type="button" disabled={backupBusy === 'restore'} onClick={() => { setBackupPreview(null); setBackupError('') }}>取消</button>{backupPreview.cloudCatalog && <button type="button" disabled={backupBusy === 'restore'} onClick={() => restoreLearningData('replace')}>整份覆盖恢复…</button>}<button type="button" disabled={backupBusy === 'restore'} onClick={() => restoreLearningData('add')}>{backupBusy === 'restore' ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />}{backupBusy === 'restore' ? '正在处理…' : backupPreview.cloudCatalog ? '只添加新歌，保留本机记录' : '覆盖当前数据并恢复'}</button></div>
     </section></div>}
 
     {importOpen && <div className="song-import-backdrop" role="presentation" onClick={closeImportDialog}>

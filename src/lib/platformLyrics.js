@@ -201,20 +201,26 @@ export async function fetchPlatformLyrics(record, signal, request = platformRequ
     const data = await json(endpoint('https://lyrics.kugou.com/download', { ver: 1, client: 'pc', id: candidate.id, accesskey: candidate.accesskey, fmt: 'lrc', charset: 'utf8' }), provider, signal, request)
     original = decodeBase64(data.content)
   } else if (provider === 'kuwo' && /^\d+$/.test(id)) {
-    // 原实现只询问移动站。状态 301「音乐查询失败」时，官网同一路径可能仍有同一歌曲的歌词。
-    let queryFailures = 0
-    for (const [attempt, host] of ['m.kuwo.cn', 'www.kuwo.cn', 'www.kuwo.cn'].entries()) {
-      // 两端都出现过同一 ID 间歇返回 301，仅在两次均为此状态时短暂等待再试一次。
-      if (attempt === 2) {
-        if (queryFailures !== 2) break
-        await new Promise(resolve => setTimeout(resolve, 450))
-        abort(signal)
-      }
-      const data = await json(endpoint(`https://${host}/newh5/singles/songinfoandlrc`, { musicId: id }), provider, signal, request)
+    // 原顺序是移动站、www、裸域名的 songinfoandlrc；现在优先用酷我网页播放器的歌词接口。
+    const lyricUrls = [
+      'https://www.kuwo.cn/openapi/v1/www/lyric/getlyric',
+      ...['m.kuwo.cn', 'www.kuwo.cn', 'kuwo.cn'].map(host => `https://${host}/newh5/singles/songinfoandlrc`),
+    ]
+    for (const address of lyricUrls) {
       abort(signal)
-      // 仅对普通查询缺失尝试官网，明确限流、权限类响应直接结束。
-      if (data?.status != null && ![200, 301].includes(Number(data.status))) break
-      if (Number(data?.status) === 301) queryFailures++
+      let data
+      try {
+        data = await json(endpoint(address, { musicId: id }), provider, signal, request)
+      } catch (error) {
+        abort(signal)
+        // HTTP 错误直接传出，只有 HTTP 成功却无法解析的响应可换入口。
+        if (!(error instanceof SyntaxError)) throw error
+        continue
+      }
+      abort(signal)
+      // 网页接口使用 code，旧接口使用 status。普通缺失才换同一 ID 的入口。
+      const status = data?.status ?? data?.code
+      if (status != null && ![200, 301].includes(Number(status))) break
       const rows = data?.data?.lrclist
       if (!Array.isArray(rows)) continue
       original = rows.filter(row => row?.time != null && Number.isFinite(Number(row.time)) && Number(row.time) >= 0 && typeof row.lineLyric === 'string' && row.lineLyric.trim())

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-11-23",
+  "updatedOn": "2026-12-06",
   "reminderThreshold": 10,
   "policy": {
     "reminderPresentation": "达到10项待发布内容时，发版提醒必须同时逐项展示当前全部verified条目的名称和简要说明；不包含released或cancelled条目。",
@@ -35,22 +35,12 @@
     "branch": "android-dev"
   },
   "currentLocalInstall": {
-    "version": "2.0.0",
-    "versionCode": 30,
-    "commit": "4be39cd4e05cb66e644ecf9ddc3d28987df6fc76",
-    "tag": "v2.0.0",
-    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.0.0",
-    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.0.0",
-    "asset": "UTA-Android-2.0.0.apk",
-    "size": 31397207,
-    "sha256": "0e883a6087b4ede5e88332ed6ce3e9d0c2946b3a3f60011aebf93a838a0edbca",
-    "publishedOn": "2026-11-06",
-    "branch": "android-dev",
-    "path": ".tools/conversation-artifacts/20261022-manual-reading/release-2.0.0-20261106/UTA-Android-2.0.0.apk",
-    "package": "com.uta.songlearning",
-    "installedOn": "2026-11-06",
-    "published": true,
-    "method": "原发行证书v2/v3，调试关闭，user0 -r保留数据，UID/首次安装时间不变，无新增分身，原歌曲可见；313项检查通过，正式冷启动正常。"
+    "version": "2.1.3",
+    "versionCode": 34,
+    "sha256": "e526e03d4bd5b1ec1a4c6abaa59fe2354ecb90807e896cef032d120f62ce9873",
+    "published": false,
+    "basedOnCommit": "1f2d43e",
+    "branch": "android-dev"
   },
   "reminder": {
     "lastRemindedItemIds": [
@@ -70,6 +60,82 @@
   },
   "items": [
     {
+      "id": "FIX-20261201-107",
+      "type": "fix",
+      "title": "云端默认只添加新歌，保留本机歌曲与学习记录",
+      "summary": "云快照按歌曲编号仅新增本机没有的歌曲及对应资料，跳过已有歌曲，保留本机学习进度、个人资料与AI配置；整份覆盖需另选并再次确认。",
+      "status": "verified",
+      "startedOn": "2026-12-01",
+      "completedOn": "2026-12-01",
+      "verification": [
+        "347 项 Node 测试、Android 前端及原生 Release 构建与原证书验签通过。三星机主覆盖无新增分身，inode 保持。真实云快照新增4首，界面15首/77句变为19首/116句；再次预览0首新增，重复导入及音频下载后仍19首/116句；整份覆盖确认可取消。逐字段保留与失败回滚由原创数据测试验证，未对真实手机执行整份覆盖、故障注入或全库逐字节导出比对。"
+      ],
+      "files": [
+        "src/lib/cloudSongImport.js",
+        "src/lib/cloudData.js",
+        "src/App.jsx",
+        "src/styles.css",
+        "src/components/WebDavPanel.jsx",
+        "tests/cloudSongImport.test.mjs",
+        "README.md",
+        "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261201-sync-progress"
+    },
+    {
+      "id": "FEAT-20261129-106",
+      "type": "feature",
+      "title": "安卓移除歌词收藏和应用内复习，熟词本独立展示",
+      "summary": "主导航直接打开熟词本。歌词选句和选段保留播放与 Anki 制卡入口，旧备份资料保留兼容。",
+      "status": "verified",
+      "startedOn": "2026-11-29",
+      "completedOn": "2026-11-29",
+      "verification": [
+        "340 项 Node 测试和安卓 Release 构建通过。三星机主用户原签名覆盖后保留原熟词，验证主导航、横滑、熟词加入与移出、单句与选段及 Anki 牌组读取和卡片预览。未保存测试卡片。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/components/AndroidStudyPlayer.jsx",
+        "src/components/MasteredWords.jsx",
+        "README.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261129-known-words"
+    },
+    {
+      "id": "FIX-20261125-104",
+      "type": "fix",
+      "title": "LRCLIB 歌词搜索暂时超时时自动重试",
+      "summary": "对超时、临时连接失败或允许重试的网关错误，用同一关键词重试一次。用户取消、限流和要求等待的响应直接结束。",
+      "status": "verified",
+      "startedOn": "2026-11-25",
+      "completedOn": "2026-11-25",
+      "verification": [
+        "全量 340 项 Node 测试及 Android 前端构建通过。模拟单次超时后正确重试，联网复查两首样本均取到歌词。"
+      ],
+      "files": [
+        "src/lib/onlineLyrics.js",
+        "tests/platformLyrics.test.mjs"
+      ]
+    },
+    {
+      "id": "FIX-20261125-105",
+      "type": "fix",
+      "title": "酷我歌词优先使用官网播放器接口",
+      "summary": "优先通过官网播放器接口获取歌词，普通缺失时通过原有入口补取同一歌曲 ID，避免替换为翻唱、伴奏或其他版本。",
+      "status": "verified",
+      "startedOn": "2026-11-25",
+      "completedOn": "2026-12-01",
+      "verification": [
+        "全量 341 项 Node 测试及 Android 前端构建通过。Windows 定时任务实际使用官网播放器接口取得《晴天》59 句及《青花瓷》40 句；回归测试覆盖旧接口查询失败、取消、权限拒绝和同 ID 补取。"
+      ],
+      "files": [
+        "src/lib/platformLyrics.js",
+        "tests/platformLyrics.test.mjs"
+      ]
+    },
+    {
       "id": "FIX-20261123-103",
       "type": "fix",
       "title": "QQ 音乐歌词搜索遇到 2001 时自动重试",
@@ -77,8 +143,13 @@
       "status": "released",
       "startedOn": "2026-11-23",
       "completedOn": "2026-11-23",
-      "verification": ["339 项 Node 测试及 Android 前端构建通过。联网六次均获取歌词，《晴天》一次由 2001 自动重试恢复，读到 59 句。"],
-      "files": ["src/lib/platformLyrics.js", "tests/qqLyrics.test.mjs"],
+      "verification": [
+        "339 项 Node 测试及 Android 前端构建通过。联网六次均获取歌词，《晴天》一次由 2001 自动重试恢复，读到 59 句。"
+      ],
+      "files": [
+        "src/lib/platformLyrics.js",
+        "tests/qqLyrics.test.mjs"
+      ],
       "releasedOn": "2026-11-23",
       "release": {
         "version": "2.1.3",
@@ -164,8 +235,17 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["32 项相关测试与安卓构建通过。华为平板机主原签名覆盖，横竖屏实拍核对无可见标题和封面、播放器按钮位置，并实测两种方向切歌及竖屏返回关闭。"],
-      "files": ["src/App.jsx", "src/components/AndroidStudyPlayer.jsx", "src/android-ui/refined.css", "src/android-ui/tablet-landscape.css", "src/styles.css", "tests/readingComponents.test.mjs"],
+      "verification": [
+        "32 项相关测试与安卓构建通过。华为平板机主原签名覆盖，横竖屏实拍核对无可见标题和封面、播放器按钮位置，并实测两种方向切歌及竖屏返回关闭。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/AndroidStudyPlayer.jsx",
+        "src/android-ui/refined.css",
+        "src/android-ui/tablet-landscape.css",
+        "src/styles.css",
+        "tests/readingComponents.test.mjs"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -189,8 +269,14 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["24 项相关测试及安卓构建通过。华为平板实拍核对方形无底衬封面和标题位置，点击封面可打开选歌页。"],
-      "files": ["src/android-ui/StudyHeader.jsx", "src/android-ui/refined.css", "src/android-ui/tablet-landscape.css"],
+      "verification": [
+        "24 项相关测试及安卓构建通过。华为平板实拍核对方形无底衬封面和标题位置，点击封面可打开选歌页。"
+      ],
+      "files": [
+        "src/android-ui/StudyHeader.jsx",
+        "src/android-ui/refined.css",
+        "src/android-ui/tablet-landscape.css"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -214,8 +300,13 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["华为平板实测 0% 和 100% 的卡片底色，封面保持清晰。首页只显示一个继续学习入口，滑块恢复原 58%。"],
-      "files": ["src/android-ui/AndroidHome.jsx", "src/android-ui/tablet-landscape.css"],
+      "verification": [
+        "华为平板实测 0% 和 100% 的卡片底色，封面保持清晰。首页只显示一个继续学习入口，滑块恢复原 58%。"
+      ],
+      "files": [
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/tablet-landscape.css"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -239,8 +330,13 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["安卓构建与验签通过。华为平板机主覆盖，竖屏对比实拍确认黑底消失，切回横屏后主题底色仍正常。"],
-      "files": ["src/android-ui/regressions.css", "src/android-ui/tablet-landscape.css"],
+      "verification": [
+        "安卓构建与验签通过。华为平板机主覆盖，竖屏对比实拍确认黑底消失，切回横屏后主题底色仍正常。"
+      ],
+      "files": [
+        "src/android-ui/regressions.css",
+        "src/android-ui/tablet-landscape.css"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -264,8 +360,12 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["24 项学习界面及最近歌曲测试、安卓构建通过。华为平板机主覆盖后，实拍核对方形封面，并进入歌词页核对唱片为 520×520 像素。"],
-      "files": ["src/android-ui/tablet-landscape.css"],
+      "verification": [
+        "24 项学习界面及最近歌曲测试、安卓构建通过。华为平板机主覆盖后，实拍核对方形封面，并进入歌词页核对唱片为 520×520 像素。"
+      ],
+      "files": [
+        "src/android-ui/tablet-landscape.css"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -289,8 +389,15 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["337 项 Node 测试和安卓构建通过。华为平板核对横竖屏统计位置及资料卡下方入口，横屏实拍对照 0% 与 100% 并恢复原设置。"],
-      "files": ["src/android-ui/AndroidHome.jsx", "src/android-ui/refined.css", "src/android-ui/tablet-landscape.css", "src/android-ui/AndroidThemeEditor.jsx"],
+      "verification": [
+        "337 项 Node 测试和安卓构建通过。华为平板核对横竖屏统计位置及资料卡下方入口，横屏实拍对照 0% 与 100% 并恢复原设置。"
+      ],
+      "files": [
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/refined.css",
+        "src/android-ui/tablet-landscape.css",
+        "src/android-ui/AndroidThemeEditor.jsx"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -314,8 +421,16 @@
       "status": "released",
       "startedOn": "2026-11-18",
       "completedOn": "2026-11-18",
-      "verification": ["337 项 Node 测试及安卓构建通过。华为平板机主用户原签名覆盖，同曲横竖切换、横屏三张歌曲卡片和浅色歌曲库实拍已核对。手机竖屏锁定尚无独立真机验证。"],
-      "files": ["android/app/src/main/java/com/uta/songlearning/MainActivity.java", "src/android-ui/AndroidHome.jsx", "src/android-ui/StudyHeader.jsx", "src/android-ui/tablet-landscape.css", "src/main.jsx"],
+      "verification": [
+        "337 项 Node 测试及安卓构建通过。华为平板机主用户原签名覆盖，同曲横竖切换、横屏三张歌曲卡片和浅色歌曲库实拍已核对。手机竖屏锁定尚无独立真机验证。"
+      ],
+      "files": [
+        "android/app/src/main/java/com/uta/songlearning/MainActivity.java",
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/StudyHeader.jsx",
+        "src/android-ui/tablet-landscape.css",
+        "src/main.jsx"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -339,8 +454,18 @@
       "status": "released",
       "startedOn": "2026-11-17",
       "completedOn": "2026-11-17",
-      "verification": ["核对简中、日文、罗马音覆盖及已知缺字；Gitee 五段匿名下载并核对全文件摘要。337 项测试和安卓构建通过。三星机主原签名覆盖，真机验证下载、学习页显示与重启后的缓存恢复。"],
-      "files": ["README.md", "src/lib/appearance.js", "src/lib/remoteFontManifest.json", "src/lib/remoteFonts.js", "src/styles.css", "tests/appearance.test.mjs", "tests/readingComponents.test.mjs"],
+      "verification": [
+        "核对简中、日文、罗马音覆盖及已知缺字；Gitee 五段匿名下载并核对全文件摘要。337 项测试和安卓构建通过。三星机主原签名覆盖，真机验证下载、学习页显示与重启后的缓存恢复。"
+      ],
+      "files": [
+        "README.md",
+        "src/lib/appearance.js",
+        "src/lib/remoteFontManifest.json",
+        "src/lib/remoteFonts.js",
+        "src/styles.css",
+        "tests/appearance.test.mjs",
+        "tests/readingComponents.test.mjs"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -364,8 +489,13 @@
       "status": "released",
       "startedOn": "2026-11-16",
       "completedOn": "2026-11-16",
-      "verification": ["337 项 Node 测试通过。原签名构建并覆盖三星机主用户；安装前后核对原有歌曲的四处提示，确认提示消失、假名和翻译保留，无新增分身。"],
-      "files": ["src/components/ReadingLyric.jsx", "tests/readingComponents.test.mjs"],
+      "verification": [
+        "337 项 Node 测试通过。原签名构建并覆盖三星机主用户；安装前后核对原有歌曲的四处提示，确认提示消失、假名和翻译保留，无新增分身。"
+      ],
+      "files": [
+        "src/components/ReadingLyric.jsx",
+        "tests/readingComponents.test.mjs"
+      ],
       "releasedOn": "2026-11-18",
       "release": {
         "version": "2.1.2",
@@ -389,8 +519,14 @@
       "status": "released",
       "startedOn": "2026-11-14",
       "completedOn": "2026-11-14",
-      "verification": ["335 项 Node 测试及安卓前端构建通过。覆盖未对齐、词典回退、人工留空和无有效词典读音。"],
-      "files": ["src/lib/lyricReadings.js", "src/components/ReadingLyric.jsx", "tests/lyricReadings.test.mjs"],
+      "verification": [
+        "335 项 Node 测试及安卓前端构建通过。覆盖未对齐、词典回退、人工留空和无有效词典读音。"
+      ],
+      "files": [
+        "src/lib/lyricReadings.js",
+        "src/components/ReadingLyric.jsx",
+        "tests/lyricReadings.test.mjs"
+      ],
       "releasedOn": "2026-11-14",
       "release": {
         "version": "2.1.1",
@@ -3538,7 +3674,9 @@
         "华为平板在2.0.0旧包复现歌词偏左和播放器控件分居两侧；同签名本地覆盖后确认两种练习的横屏居中和竖屏布局。",
         "315项 Node 测试通过。"
       ],
-      "files": ["src/android-ui/refined.css"],
+      "files": [
+        "src/android-ui/refined.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/tablet-playback-20261108",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3567,7 +3705,11 @@
         "华为平板用同一首本地曲目验证：旧包自然播完后重播仍停在末尾；修复包自然停止并高亮末句，再点播放回到开头。",
         "315项 Node 测试通过，覆盖暂停先于结束事件、拖到曲末重播及原选段边界。反馈截图所用原音频未测试。"
       ],
-      "files": ["src/lib/studyTransport.js", "src/lib/useStudyPlayback.js", "tests/studyTransport.test.mjs"],
+      "files": [
+        "src/lib/studyTransport.js",
+        "src/lib/useStudyPlayback.js",
+        "tests/studyTransport.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/tablet-playback-20261108",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3592,8 +3734,12 @@
       "status": "released",
       "startedOn": "2026-11-08",
       "completedOn": "2026-11-08",
-      "verification": ["渲染导入来源组件，仅显示手机导入卡片，点击触发手机导入回调。"],
-      "files": ["src/android-ui/ImportChoices.jsx"],
+      "verification": [
+        "渲染导入来源组件，仅显示手机导入卡片，点击触发手机导入回调。"
+      ],
+      "files": [
+        "src/android-ui/ImportChoices.jsx"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3617,8 +3763,12 @@
       "status": "released",
       "startedOn": "2026-11-08",
       "completedOn": "2026-11-08",
-      "verification": ["华为平板横屏复现旧包滑动无反应，覆盖后验证双向滑动；主页手势自动测试通过。"],
-      "files": ["src/styles.css"],
+      "verification": [
+        "华为平板横屏复现旧包滑动无反应，覆盖后验证双向滑动；主页手势自动测试通过。"
+      ],
+      "files": [
+        "src/styles.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/tablet-home-help",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3647,7 +3797,13 @@
         "平板横竖屏确认帮助初版的入口顺序、主题切换、返回及窄屏目录。",
         "更新后通过组件渲染验证两种目录顺序一致，11 篇正文、本页索引和选中状态匹配。新版目录尚未装机。"
       ],
-      "files": ["src/App.jsx", "src/android-ui/AndroidHome.jsx", "src/android-ui/AndroidHelp.jsx", "src/android-ui/help.css", "src/android-ui/refined.css"],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/android-ui/help.css",
+        "src/android-ui/refined.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/tablet-home-help",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3672,8 +3828,12 @@
       "status": "released",
       "startedOn": "2026-11-08",
       "completedOn": "2026-11-08",
-      "verification": ["最终签名包在华为平板横屏检查三主页，学习页滚到底可完整显示导入按钮，内容未透入底栏。"],
-      "files": ["src/android-ui/refined.css"],
+      "verification": [
+        "最终签名包在华为平板横屏检查三主页，学习页滚到底可完整显示导入按钮，内容未透入底栏。"
+      ],
+      "files": [
+        "src/android-ui/refined.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/tablet-home-help",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3701,7 +3861,17 @@
       "verification": [
         "模拟安卓 AI 请求和组件渲染验证简略模式的两类独立上限、详细模式的完整条目以及旧缓存展示。"
       ],
-      "files": ["src/App.jsx", "src/components/SettingsDialog.jsx", "src/components/SentenceAnalysis.jsx", "src/lib/annotationApi.js", "src/lib/japaneseLevel.js", "src/lib/mobileAi.js", "src/lib/sentenceAnalysis.js", "src/lib/sentenceTeachingPrompt.js", "tests/sentenceTeaching.test.mjs"],
+      "files": [
+        "src/App.jsx",
+        "src/components/SettingsDialog.jsx",
+        "src/components/SentenceAnalysis.jsx",
+        "src/lib/annotationApi.js",
+        "src/lib/japaneseLevel.js",
+        "src/lib/mobileAi.js",
+        "src/lib/sentenceAnalysis.js",
+        "src/lib/sentenceTeachingPrompt.js",
+        "tests/sentenceTeaching.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3725,8 +3895,16 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["全套 Node 测试通过。模拟请求和组件渲染覆盖歌词顺序、批次边界、失效缓存、重复折叠及同形词差异。"],
-      "files": ["src/App.jsx", "src/components/SentenceAnalysis.jsx", "src/lib/sentenceAnalysis.js", "src/lib/sentenceTeachingPrompt.js", "tests/sentenceTeaching.test.mjs"],
+      "verification": [
+        "全套 Node 测试通过。模拟请求和组件渲染覆盖歌词顺序、批次边界、失效缓存、重复折叠及同形词差异。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/SentenceAnalysis.jsx",
+        "src/lib/sentenceAnalysis.js",
+        "src/lib/sentenceTeachingPrompt.js",
+        "tests/sentenceTeaching.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3750,8 +3928,19 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["320 项 Node 测试通过，模拟 AI 请求和组件渲染验证同词活用、读音区分、缓存过滤和恢复、假名排序及本机保存。三星机主原签名覆盖后验证复习本入口、词表空状态及系统返回。"],
-      "files": ["src/App.jsx", "src/android-ui/refined.css", "src/components/MasteredWords.jsx", "src/components/ReviewBook.jsx", "src/components/SentenceAnalysis.jsx", "src/lib/masteredWords.js", "src/lib/mobileAi.js", "tests/sentenceTeaching.test.mjs"],
+      "verification": [
+        "320 项 Node 测试通过，模拟 AI 请求和组件渲染验证同词活用、读音区分、缓存过滤和恢复、假名排序及本机保存。三星机主原签名覆盖后验证复习本入口、词表空状态及系统返回。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/refined.css",
+        "src/components/MasteredWords.jsx",
+        "src/components/ReviewBook.jsx",
+        "src/components/SentenceAnalysis.jsx",
+        "src/lib/masteredWords.js",
+        "src/lib/mobileAi.js",
+        "tests/sentenceTeaching.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/mastered-words-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3776,8 +3965,15 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["325 项 Node 测试及安卓构建通过。模拟验证词性和搭配字段、原文绑定、原有简略上限。未请求真实 AI 服务。"],
-      "files": ["src/components/SentenceAnalysis.jsx", "src/lib/sentenceAnalysis.js", "src/lib/sentenceTeachingPrompt.js", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "325 项 Node 测试及安卓构建通过。模拟验证词性和搭配字段、原文绑定、原有简略上限。未请求真实 AI 服务。"
+      ],
+      "files": [
+        "src/components/SentenceAnalysis.jsx",
+        "src/lib/sentenceAnalysis.js",
+        "src/lib/sentenceTeachingPrompt.js",
+        "tests/ankiCard.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3801,8 +3997,16 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["本地自动测试覆盖合并、去重、更新、原语境键和音频截取。三星 AnkiDroid 2.25.3 实测首次授权和选组、首张卡创建、同原形两次补充、三个独立音频入口触发播放及保留复习安排。已有卡时的独立保存分支和纯文字补音频未在真机走完。"],
-      "files": ["src/App.jsx", "src/components/AnkiCardDialog.jsx", "src/lib/ankiCard.js", "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "本地自动测试覆盖合并、去重、更新、原语境键和音频截取。三星 AnkiDroid 2.25.3 实测首次授权和选组、首张卡创建、同原形两次补充、三个独立音频入口触发播放及保留复习安排。已有卡时的独立保存分支和纯文字补音频未在真机走完。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/AnkiCardDialog.jsx",
+        "src/lib/ankiCard.js",
+        "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java",
+        "tests/ankiCard.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/anki-phone-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3827,8 +4031,19 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["326 项 Node 测试通过。三星验证原签名覆盖、学习设置入口、AnkiDroid 连接、牌组选择、返回和重开后保存状态，以及清除默认牌组。", "连接反馈更新通过 6 项 Anki 专项测试与安卓构建。三星验证 Anki 官网链接跳转、测试连接和刷新牌组均显示连接成功。"],
-      "files": ["src/App.jsx", "src/components/SettingsDialog.jsx", "src/components/LearningSettings.jsx", "src/components/AnkiCardDialog.jsx", "src/lib/ankiSettings.js", "src/android-ui/refined.css", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "326 项 Node 测试通过。三星验证原签名覆盖、学习设置入口、AnkiDroid 连接、牌组选择、返回和重开后保存状态，以及清除默认牌组。",
+        "连接反馈更新通过 6 项 Anki 专项测试与安卓构建。三星验证 Anki 官网链接跳转、测试连接和刷新牌组均显示连接成功。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/SettingsDialog.jsx",
+        "src/components/LearningSettings.jsx",
+        "src/components/AnkiCardDialog.jsx",
+        "src/lib/ankiSettings.js",
+        "src/android-ui/refined.css",
+        "tests/ankiCard.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/anki-phone-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3853,8 +4068,14 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["6 项 Anki 专项测试及安卓构建通过。三星真机验证同名提示、创建、默认牌组选取和重开后的保存状态，并从 AnkiDroid 的牌组列表确认创建结果。"],
-      "files": ["src/components/LearningSettings.jsx", "src/android-ui/refined.css", "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java"],
+      "verification": [
+        "6 项 Anki 专项测试及安卓构建通过。三星真机验证同名提示、创建、默认牌组选取和重开后的保存状态，并从 AnkiDroid 的牌组列表确认创建结果。"
+      ],
+      "files": [
+        "src/components/LearningSettings.jsx",
+        "src/android-ui/refined.css",
+        "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/anki-phone-20261109/create-deck",
       "releasedOn": "2026-11-09",
       "release": {
@@ -3879,8 +4100,13 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["三星深色自定义背景下，从已缓存解析进入制卡弹窗，检查按钮区与弹窗背景一致。"],
-      "files": ["src/components/AnkiCardDialog.jsx", "src/android-ui/refined.css"],
+      "verification": [
+        "三星深色自定义背景下，从已缓存解析进入制卡弹窗，检查按钮区与弹窗背景一致。"
+      ],
+      "files": [
+        "src/components/AnkiCardDialog.jsx",
+        "src/android-ui/refined.css"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3904,8 +4130,16 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["模拟检查第三次读取成功、失败上限及权限错误透传。三星未复现用户遇到的瞬时失败，原生构建通过。"],
-      "files": ["src/lib/ankiSettings.js", "src/components/AnkiCardDialog.jsx", "src/components/LearningSettings.jsx", "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "模拟检查第三次读取成功、失败上限及权限错误透传。三星未复现用户遇到的瞬时失败，原生构建通过。"
+      ],
+      "files": [
+        "src/lib/ankiSettings.js",
+        "src/components/AnkiCardDialog.jsx",
+        "src/components/LearningSettings.jsx",
+        "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java",
+        "tests/ankiCard.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3929,8 +4163,17 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["自动验证上下文范围、歌词顺序、目标行排除和两种模式的翻译提示。三星验证已有解析的整句意思显示与重复原文移除。未向用户的 AI 服务发起请求。"],
-      "files": ["src/App.jsx", "src/lib/sentenceAnalysis.js", "src/lib/sentenceTeachingPrompt.js", "src/components/SentenceAnalysis.jsx", "tests/sentenceAnalysis.test.mjs", "tests/sentenceTeaching.test.mjs"],
+      "verification": [
+        "自动验证上下文范围、歌词顺序、目标行排除和两种模式的翻译提示。三星验证已有解析的整句意思显示与重复原文移除。未向用户的 AI 服务发起请求。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/lib/sentenceAnalysis.js",
+        "src/lib/sentenceTeachingPrompt.js",
+        "src/components/SentenceAnalysis.jsx",
+        "tests/sentenceAnalysis.test.mjs",
+        "tests/sentenceTeaching.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3954,8 +4197,14 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["三星深色自定义背景实测单句双击及两个模式的三句选段，确认整段底色、当前句高亮和无虚线锯齿。"],
-      "files": ["src/android-ui/refined.css", "src/android-ui/regressions.css", "src/lib/appearance.js"],
+      "verification": [
+        "三星深色自定义背景实测单句双击及两个模式的三句选段，确认整段底色、当前句高亮和无虚线锯齿。"
+      ],
+      "files": [
+        "src/android-ui/refined.css",
+        "src/android-ui/regressions.css",
+        "src/lib/appearance.js"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -3979,8 +4228,14 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["自动验证旧用法标签和新词性字段可得到同一词条键；三星用用户反馈的旧解析验证已有内容显示且不再提示补全。"],
-      "files": ["src/lib/ankiCard.js", "src/components/AnkiCardDialog.jsx", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "自动验证旧用法标签和新词性字段可得到同一词条键；三星用用户反馈的旧解析验证已有内容显示且不再提示补全。"
+      ],
+      "files": [
+        "src/lib/ankiCard.js",
+        "src/components/AnkiCardDialog.jsx",
+        "tests/ankiCard.test.mjs"
+      ],
       "releasedOn": "2026-11-09",
       "release": {
         "version": "2.1.0",
@@ -4004,8 +4259,19 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["330 项 Node 测试通过。三星验证单个词条及语法点各自打开预览、编辑释义实时反映到卡背、语法标题编辑字段和切换牌组；本次真机验证未写入卡片。"],
-      "files": ["src/App.jsx", "src/components/AnkiCardDialog.jsx", "src/components/SentenceAnalysis.jsx", "src/android-ui/refined.css", "src/lib/ankiCard.js", "src/lib/sentenceAnalysis.js", "src/lib/sentenceTeachingPrompt.js", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "330 项 Node 测试通过。三星验证单个词条及语法点各自打开预览、编辑释义实时反映到卡背、语法标题编辑字段和切换牌组；本次真机验证未写入卡片。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/AnkiCardDialog.jsx",
+        "src/components/SentenceAnalysis.jsx",
+        "src/android-ui/refined.css",
+        "src/lib/ankiCard.js",
+        "src/lib/sentenceAnalysis.js",
+        "src/lib/sentenceTeachingPrompt.js",
+        "tests/ankiCard.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/anki-phone-20261109/ai-only-cards",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4030,8 +4296,15 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["自动测试覆盖升级沿用旧记录、去重、删除后的顺序及本地持久化。三星依次打开 A、B、C、A 后首页显示 A、C、B，冷启动后顺序一致。"],
-      "files": ["src/App.jsx", "src/android-ui/AndroidHome.jsx", "src/lib/recentSongs.js", "tests/recentSongs.test.mjs"],
+      "verification": [
+        "自动测试覆盖升级沿用旧记录、去重、删除后的顺序及本地持久化。三星依次打开 A、B、C、A 后首页显示 A、C、B，冷启动后顺序一致。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/AndroidHome.jsx",
+        "src/lib/recentSongs.js",
+        "tests/recentSongs.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/recent-songs-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4056,8 +4329,16 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["333 项 Node 测试通过。三星从 UTA 保存到独立测试牌组，在 AnkiDroid 真机检查本地封面、正反面和原唱播放。自动测试覆盖旧版卡片、多个例句各自音频、无封面及不接受外链文件名。"],
-      "files": ["src/App.jsx", "src/components/AnkiCardDialog.jsx", "src/lib/ankiCard.js", "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "333 项 Node 测试通过。三星从 UTA 保存到独立测试牌组，在 AnkiDroid 真机检查本地封面、正反面和原唱播放。自动测试覆盖旧版卡片、多个例句各自音频、无封面及不接受外链文件名。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/AnkiCardDialog.jsx",
+        "src/lib/ankiCard.js",
+        "android/app/src/main/java/com/uta/songlearning/AnkiPlugin.java",
+        "tests/ankiCard.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/recent-songs-20261109/anki-cover",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4082,8 +4363,21 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["334 项 Node 测试与安卓构建通过。两种讲解模式的模拟请求验证提示词、单词与语法输出及 Anki 制卡标题。三星核对已有解析显示新标题。未请求真实 AI 服务。"],
-      "files": ["src/lib/sentenceTeachingPrompt.js", "src/lib/mobileAi.js", "src/lib/ankiCard.js", "src/components/SentenceAnalysis.jsx", "src/components/ReviewBook.jsx", "src/components/LearningSettings.jsx", "src/components/MasteredWords.jsx", "src/components/AndroidThemeEditor.jsx", "src/android-ui/AndroidHelp.jsx", "tests/sentenceTeaching.test.mjs"],
+      "verification": [
+        "334 项 Node 测试与安卓构建通过。两种讲解模式的模拟请求验证提示词、单词与语法输出及 Anki 制卡标题。三星核对已有解析显示新标题。未请求真实 AI 服务。"
+      ],
+      "files": [
+        "src/lib/sentenceTeachingPrompt.js",
+        "src/lib/mobileAi.js",
+        "src/lib/ankiCard.js",
+        "src/components/SentenceAnalysis.jsx",
+        "src/components/ReviewBook.jsx",
+        "src/components/LearningSettings.jsx",
+        "src/components/MasteredWords.jsx",
+        "src/components/AndroidThemeEditor.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/sentenceTeaching.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/vocabulary-grammar-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4108,8 +4402,13 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["三星真机验证目录开启、跳转到收藏与复习和 AI 讲解模式、安卓返回键仅关闭目录。"],
-      "files": ["src/android-ui/AndroidHelp.jsx", "src/android-ui/help.css"],
+      "verification": [
+        "三星真机验证目录开启、跳转到收藏与复习和 AI 讲解模式、安卓返回键仅关闭目录。"
+      ],
+      "files": [
+        "src/android-ui/AndroidHelp.jsx",
+        "src/android-ui/help.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/help-onboarding-20261109/final",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4134,8 +4433,14 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["334 项 Node 测试和安卓构建通过。三星从上一测试包覆盖后出现弹窗，预选值保持一致，确认后同版本冷启动未再次弹出。"],
-      "files": ["src/App.jsx", "src/components/JapaneseLevelOnboarding.jsx", "src/styles.css"],
+      "verification": [
+        "334 项 Node 测试和安卓构建通过。三星从上一测试包覆盖后出现弹窗，预选值保持一致，确认后同版本冷启动未再次弹出。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/JapaneseLevelOnboarding.jsx",
+        "src/styles.css"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/help-onboarding-20261109/final",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4160,8 +4465,18 @@
       "status": "released",
       "startedOn": "2026-11-09",
       "completedOn": "2026-11-09",
-      "verification": ["335 项 Node 测试及安卓构建通过。三星真机验证默认范围、调整首尾、裁剪后试听和恢复。自动测试校验实际导出 WAV 样本、越界拒绝和原时间戳。"],
-      "files": ["src/App.jsx", "src/components/AnkiCardDialog.jsx", "src/lib/ankiCard.js", "src/lib/useReviewAudio.js", "src/android-ui/refined.css", "src/android-ui/AndroidHelp.jsx", "tests/ankiCard.test.mjs"],
+      "verification": [
+        "335 项 Node 测试及安卓构建通过。三星真机验证默认范围、调整首尾、裁剪后试听和恢复。自动测试校验实际导出 WAV 样本、越界拒绝和原时间戳。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/AnkiCardDialog.jsx",
+        "src/lib/ankiCard.js",
+        "src/lib/useReviewAudio.js",
+        "src/android-ui/refined.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/ankiCard.test.mjs"
+      ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261022-manual-reading/anki-audio-trim-20261109",
       "releasedOn": "2026-11-09",
       "release": {
@@ -4177,6 +4492,23 @@
         "publishedOn": "2026-11-09",
         "branch": "android-dev"
       }
+    }
+  ],
+  "localInstallHistory": [
+    {
+      "version": "2.0.0",
+      "versionCode": 30,
+      "sha256": "0e883a6087b4ede5e88332ed6ce3e9d0c2946b3a3f60011aebf93a838a0edbca",
+      "published": true,
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.3",
+      "versionCode": 34,
+      "sha256": "e526e03d4bd5b1ec1a4c6abaa59fe2354ecb90807e896cef032d120f62ce9873",
+      "published": false,
+      "basedOnCommit": "1f2d43e",
+      "branch": "android-dev"
     }
   ]
 }

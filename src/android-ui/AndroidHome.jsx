@@ -1,5 +1,5 @@
 import React from 'react'
-import {BookOpen,History,UserRound,LibraryBig,Plus,ChevronRight,Settings,Play,Music2,Palette,CircleHelp} from 'lucide-react'
+import {BookOpen,BookCheck,UserRound,LibraryBig,Plus,ChevronRight,Settings,Play,Music2,Palette,CircleHelp} from 'lucide-react'
 import ProfilePanel from '/src/components/ProfilePanel.jsx'
 import {recentLibrarySongs} from '../lib/recentSongs'
 
@@ -38,7 +38,7 @@ export default function AndroidHome({tab,songs=[],recentSongIds=[],artworkFor,le
    <div className="refined-section-heading"><h2>我的歌曲 <small>{library.length}</small></h2><button type="button" onClick={onOpenLibrary}>全部<ChevronRight size={16}/></button></div>
    {/* 原列表：recentSongs.map；追加卡片由横屏样式控制显示。 */}
    <div className="refined-song-list">{tabletSongs.map((song,index)=><button type="button" className={'refined-song'+(index>=recentSongs.length?' tablet-extra-song':'')} key={song.id} onClick={()=>onOpenSong(song.id)} aria-label={'学习 '+song.title}><Cover song={song} artworkFor={artworkFor}/><span><strong>{song.title}</strong><small>{song.artist||'未知歌手'}{song.lyricsOnly?' · 仅歌词':''}</small></span><ChevronRight size={17}/></button>)}</div>
-   {/* 首页只留一个明确导入入口，复习直接使用底部导航，不再重复提醒卡片。 */}
+   {/* 首页保留一个导入入口，熟词本通过主导航进入。 */}
    <button className="refined-import" type="button" onClick={onImport}><Plus size={19}/>导入歌曲</button>
   </>}
   {/* 原横屏底部继续学习条留作对照，入口统一放在页首。
@@ -48,4 +48,4 @@ export default function AndroidHome({tab,songs=[],recentSongIds=[],artworkFor,le
  </section>
 }
 // 三主页导航的顺序与真实滑动逻辑不变，沿用首版轻量选中胶囊。
-export function AndroidBottomNav({activeTab,onSelect}){return <nav className="android-bottom-nav refined-nav" aria-label="安卓主导航">{[['learn','学习',BookOpen],['review','复习',History],['mine','我的',UserRound]].map(([id,label,Icon])=><button key={id} type="button" className={activeTab===id?'active':''} aria-current={activeTab===id?'page':undefined} onClick={()=>onSelect(id)}><span><Icon size={23} strokeWidth={1.8}/></span><small>{label}</small></button>)}</nav>}
+export function AndroidBottomNav({activeTab,onSelect}){return <nav className="android-bottom-nav refined-nav" aria-label="安卓主导航">{[['learn','学习',BookOpen],['review','熟词本',BookCheck],['mine','我的',UserRound]].map(([id,label,Icon])=><button key={id} type="button" className={activeTab===id?'active':''} aria-current={activeTab===id?'page':undefined} onClick={()=>onSelect(id)}><span><Icon size={23} strokeWidth={1.8}/></span><small>{label}</small></button>)}</nav>}

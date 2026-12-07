@@ -6,6 +6,8 @@ import { readLocalProfile, loadAvatarBlob, saveLocalProfile } from './localProfi
 import { listLyricChats, replaceLyricChats } from './lyricChatStore'
 import { BACKUP_STORAGE_KEYS, songsFromLearningBackup } from './learningBackup'
 import { loadLocalSongs, replaceLocalSongs } from './localSongStore'
+// 中文说明：日常跨端导歌独立于整份恢复，保留本机已有歌曲与学习记录。
+import { importCloudSongs } from './cloudSongImport.js'
 
 export async function collectCloudExtras(includeKey=false) {
   const settings=await loadAiSettingsFromDevice(),{api_key,...ai}=settings
@@ -16,7 +18,10 @@ export async function collectCloudExtras(includeKey=false) {
 }
 // 旧整包封装不再使用：export async function wrapCloudBackup(core,includeKey) {const {extras,avatar}=await collectCloudExtras(includeKey);return createCloudBackup(core,extras,avatar)}
 // 恢复前保留本机原数据；任何部分失败时尽力完整回滚，不留下半份学习库。
-export async function restoreCloudData(inspection) {
+// 原整份恢复入口保留对照：export async function restoreCloudData(inspection) {
+export async function restoreCloudData(inspection, options = {}) {
+  // 中文说明：云目录默认只添加新歌；整份恢复必须由界面明确传入 replace。
+  if (inspection.cloudCatalog && options.mode !== 'replace') return importCloudSongs(inspection)
   const previousSongs=await loadLocalSongs(),previous=await collectCloudExtras(true)
   const storage=Object.fromEntries([...Object.values(BACKUP_STORAGE_KEYS),'uta-local-profile-v1','uta-recent-learn-v1','uta-recent-sing-v1'].map(key=>[key,localStorage.getItem(key)]))
   async function applyExtras(extras,avatar) {
