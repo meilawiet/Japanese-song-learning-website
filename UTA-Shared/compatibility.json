@@ -1,0 +1,17 @@
+{
+  "baseline": {
+    "snapshot": 3,
+    "catalog": 2,
+    "core": 1
+  },
+  "android": {
+    "branch": "android-dev",
+    "reviewedCommit": "08a893eee46955964708f8a4d3b398471bef8bba"
+  },
+  "windows": {
+    "branch": "Windows-exe",
+    "reviewedCommit": "61a0c48572b53abea13d51da1da4487ee5de1544"
+  },
+  "evidence": "source-review",
+  "crossDeviceAcceptance": "pending"
+}

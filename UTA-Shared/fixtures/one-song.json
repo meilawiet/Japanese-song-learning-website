@@ -1,0 +1,25 @@
+{
+  "song": {
+    "id": "local-fixture-a",
+    "title": "合成样例甲",
+    "artist": "UTA Test",
+    "lyricsOnly": true,
+    "audio": null,
+    "lines": [
+      {
+        "id": 0,
+        "start": null,
+        "text": "测试句",
+        "translation": ""
+      }
+    ]
+  },
+  "expected": {
+    "added": 1,
+    "repeatAdded": 0,
+    "learned": [
+      0
+    ]
+  }
+}
+

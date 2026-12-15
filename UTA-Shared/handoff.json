@@ -1,0 +1,37 @@
+{
+  "androidBranch": "android-dev",
+  "windowsBranch": "Windows-exe",
+  "tasks": [
+    {
+      "id": "S1",
+      "title": "同步入口与调度",
+      "dependsOn": [],
+      "android": "planned",
+      "windows": "waiting",
+      "spec": null,
+      "evidence": []
+    },
+    {
+      "id": "S2",
+      "title": "身份与双向合并",
+      "dependsOn": [
+        "S1"
+      ],
+      "android": "planned",
+      "windows": "waiting",
+      "spec": null,
+      "evidence": []
+    },
+    {
+      "id": "S3",
+      "title": "可靠性与多设备",
+      "dependsOn": [
+        "S2"
+      ],
+      "android": "planned",
+      "windows": "waiting",
+      "spec": null,
+      "evidence": []
+    }
+  ]
+}
