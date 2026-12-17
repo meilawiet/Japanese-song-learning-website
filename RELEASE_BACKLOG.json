@@ -22,16 +22,16 @@
     }
   },
   "lastPublished": {
-    "version": "2.1.4",
-    "versionCode": 35,
-    "commit": "f0ffcca624fea064dab7105a53c1ce75928165d3",
-    "tag": "v2.1.4",
-    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.1.4",
-    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.1.4",
-    "asset": "UTA-Android-2.1.4.apk",
-    "size": 31421931,
-    "sha256": "04aed453c80c8175e5fd0531288b60a34dae2b72dc62da487cc084a41b039745",
-    "publishedOn": "2026-12-07",
+    "version": "2.2.0",
+    "versionCode": 36,
+    "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+    "tag": "v2.2.0",
+    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+    "asset": "UTA-Android-2.2.0.apk",
+    "size": 33691205,
+    "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+    "publishedOn": "2026-12-17",
     "branch": "android-dev"
   },
   "currentLocalInstall": {
@@ -43,20 +43,9 @@
     "branch": "android-dev"
   },
   "reminder": {
-    "lastRemindedItemIds": [
-      "FEAT-20261216-117",
-      "FIX-20261216-116",
-      "FEAT-20261215-115",
-      "FEAT-20261215-114",
-      "FEAT-20261215-113",
-      "FEAT-20261215-112",
-      "FEAT-20261215-111",
-      "FEAT-20261215-110",
-      "FEAT-20261214-109",
-      "FEAT-20261214-108"
-    ],
-    "lastRemindedOn": "2026-12-16",
-    "userDecision": "本轮已逐项提醒达到 10 项，尚未决定本批发版与上传。"
+    "lastRemindedItemIds": [],
+    "lastRemindedOn": "2026-12-17",
+    "userDecision": "用户明确授权 2.2.0 双平台发布、源码推送及共享文档更新，全部核验通过，结转本批 10 项。"
   },
   "items": [
     {
@@ -64,7 +53,7 @@
       "type": "feature",
       "title": "云同步历史保留与中断恢复",
       "summary": "按设备查看快照、标记保留、手动或按需自动清理本机已验证快照。上传回读、断网重试、导入前创建恢复点，中断后回滚。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-16",
       "completedOn": "2026-12-16",
       "verification": [
@@ -93,14 +82,28 @@
         "src/lib/aiSettings.js",
         "tests/cloudLifecycle.run.mjs"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261216-cloud-S3"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261216-cloud-S3",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261216-116",
       "type": "fix",
       "title": "云同步和 WebDAV 设置跟随应用主题",
       "summary": "云同步沿用自定义背景、透明度和主题。首页直接切换模式，按需查看历史备份和同步记录，底部核对新歌与疑似重复项。单独上传前确认，上传范围在 WebDAV 设置中调整。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-16",
       "completedOn": "2026-12-16",
       "verification": [
@@ -131,14 +134,28 @@
       ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261216-cloud-device",
       "interactionEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/upload-action",
-      "redesignEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/cloud-implementation"
+      "redesignEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/cloud-implementation",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-115",
       "type": "feature",
       "title": "云端同曲识别与学习记录合并",
       "summary": "云端导歌核对异号同曲，日常同步保持只添加新歌、保留本机学习记录；协议兼容逐句掌握、熟词与歌单的跨端扩展字段，整份覆盖恢复限历史备份单独确认。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -159,14 +176,28 @@
         "tests/cloudMerge.test.mjs",
         "tests/cloudSongImport.test.mjs"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261215-cloud-sync/S2"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-cloud-sync/S2",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-114",
       "type": "feature",
       "title": "云同步入口与前台调度",
       "summary": "支持立即同步、手动、实时和定时模式。实时模式合并 15 秒内的修改，无新歌快照自动略过，上传期间的新修改排队补传，退出保留待传标记。「我的」云朵显示同步状态，发现新歌或疑似重复仍需先核对。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -193,14 +224,28 @@
         "README.md"
       ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261215-cloud-sync",
-      "queueEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/sync-queue"
+      "queueEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/sync-queue",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-113",
       "type": "feature",
       "title": "独立播放历史",
       "summary": "我的页最近入口只展示本机实际播放过的歌曲，按最近播放顺序去重，点击进入歌曲。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -213,14 +258,28 @@
         "src/lib/recentSongs.js",
         "tests/androidMine.test.mjs"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-112",
       "type": "feature",
       "title": "独立云备份页",
       "summary": "从我的直接查看 WebDAV 连接状态、本机备份时间和云端记录，支持下载预览、手动上传与自动备份设置。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -238,14 +297,28 @@
         "src/lib/webDav.js"
       ],
       "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-ui",
-      "deviceEvidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device"
+      "deviceEvidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-111",
       "type": "feature",
       "title": "我的主页与歌曲库整合",
       "summary": "底栏保留学习和我的。我的页内可切换音乐和熟词本，我的收藏自动汇总全部歌曲并支持最近导入歌曲封面或本机自选图，自定义歌单在独立详情页搜索、排序和管理。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -279,14 +352,28 @@
       "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-ui",
       "deviceEvidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device",
       "navigationEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine",
-      "collectionCoverEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/collection-cover"
+      "collectionCoverEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/collection-cover",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261215-110",
       "type": "feature",
       "title": "默认注音方式与单曲独立设置",
       "summary": "可在学习复习设置或歌曲页更多中选择默认注音。单独指定过注音类型的歌曲保留自己的选择，也可恢复跟随默认。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-15",
       "completedOn": "2026-12-15",
       "verification": [
@@ -303,14 +390,28 @@
         "tests/songLanguage.test.mjs",
         "README.md"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261215-reading-default"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-reading-default",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261214-109",
       "type": "feature",
       "title": "单句和选段循环跟读",
       "summary": "播放键左侧可设置循环次数和句间停顿，支持自定义 2 至 99 遍及 0 至 60 秒的停顿。整段算一遍，倒计时可停止，本机记住上次的数值。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-14",
       "completedOn": "2026-12-14",
       "verification": [
@@ -330,14 +431,28 @@
         "tests/readingComponents.test.mjs",
         "README.md"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261214-108",
       "type": "feature",
       "title": "歌曲库筛选、排序与本机歌单",
       "summary": "歌曲库和选歌页提供紧凑列表、网格、学习状态分类及四种排序。可创建多个本机歌单、设置封面，列表直接显示掌握进度和音频状态。最近学习顺序可随云备份保留。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-10",
       "completedOn": "2026-12-14",
       "verification": [
@@ -369,7 +484,21 @@
         "tests/cloudSongImport.test.mjs",
         "README.md"
       ],
-      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review"
+      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review",
+      "releasedOn": "2026-12-17",
+      "release": {
+        "version": "2.2.0",
+        "versionCode": 36,
+        "commit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5",
+        "tag": "v2.2.0",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.0",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.0",
+        "asset": "UTA-Android-2.2.0.apk",
+        "size": 33691205,
+        "sha256": "fac4fa85a98e21e4a6871807b20617ab2d6bf8a2426d8325550b12e90be108ee",
+        "publishedOn": "2026-12-17",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261201-107",
