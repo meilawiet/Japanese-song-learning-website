@@ -1,54 +1,180 @@
+// 恢复点使用 WebDAV 模块已注册的原生凭据桥。
+import {protectedImport,recoverPending} from './cloudRecovery.js'
+import {PLAYLISTS_STORAGE_KEY} from './songLibrary.js'
+import {MERGE_KEYS,collectionWrites} from './cloudMerge.js'
 // 旧整包封装入口：import { createCloudBackup } from './cloudBackup'
 import { reuseCatalogAudio } from './cloudSongBackup.js'
-import { digestCloudAudio } from './webDav'
-import { loadAiSettingsFromDevice, saveAiSettings } from './aiSettings'
-import { readLocalProfile, loadAvatarBlob, saveLocalProfile } from './localProfile'
-import { listLyricChats, replaceLyricChats } from './lyricChatStore'
-import { BACKUP_STORAGE_KEYS, songsFromLearningBackup } from './learningBackup'
-import { loadLocalSongs, replaceLocalSongs } from './localSongStore'
+import { digestCloudAudio,credentials as secrets } from './webDav.js'
+import { loadAiSettingsFromDevice, saveAiSettings } from './aiSettings.js'
+import { readLocalProfile, loadAvatarBlob, saveLocalProfile } from './localProfile.js'
+import { listLyricChats, replaceLyricChats } from './lyricChatStore.js'
+import { BACKUP_STORAGE_KEYS, songsFromLearningBackup } from './learningBackup.js'
+import { loadLocalSongs, replaceLocalSongs } from './localSongStore.js'
 // 中文说明：日常跨端导歌独立于整份恢复，保留本机已有歌曲与学习记录。
 import { importCloudSongs } from './cloudSongImport.js'
+import { RECENT_SONGS_KEY, normalizeRecentSongIdsForCloud, readRecentSongIds, saveRecentSongIds } from './recentSongs.js'
 
-export async function collectCloudExtras(includeKey=false) {
-  const settings=await loadAiSettingsFromDevice(),{api_key,...ai}=settings
+export async function collectCloudExtras(includeKey = false, options = {}) {
+  const storage = options.storage || localStorage
+  const loadAi = options.loadAiSettingsFromDevice || loadAiSettingsFromDevice
+  const readProfile = options.readLocalProfile || readLocalProfile
+  const loadAvatar = options.loadAvatarBlob || loadAvatarBlob
+  const listChats = options.listLyricChats || listLyricChats
+  const settings = await loadAi()
+  const { api_key, ...ai } = settings
   // 用户主动选择包含密钥时才写入备份；绝不包含 WebDAV 账号密码。
-  if(includeKey) ai.api_key=api_key
-  const profile={nickname:'UTA 学习者',...readLocalProfile()},avatar=profile.avatarStored?await loadAvatarBlob():null
-  return {extras:{profile,chats:await listLyricChats(),ai,recent:{learn:localStorage.getItem('uta-recent-learn-v1'),sing:localStorage.getItem('uta-recent-sing-v1')}},avatar}
-}
-// 旧整包封装不再使用：export async function wrapCloudBackup(core,includeKey) {const {extras,avatar}=await collectCloudExtras(includeKey);return createCloudBackup(core,extras,avatar)}
-// 恢复前保留本机原数据；任何部分失败时尽力完整回滚，不留下半份学习库。
-// 原整份恢复入口保留对照：export async function restoreCloudData(inspection) {
-export async function restoreCloudData(inspection, options = {}) {
-  // 中文说明：云目录默认只添加新歌；整份恢复必须由界面明确传入 replace。
-  if (inspection.cloudCatalog && options.mode !== 'replace') return importCloudSongs(inspection)
-  const previousSongs=await loadLocalSongs(),previous=await collectCloudExtras(true)
-  const storage=Object.fromEntries([...Object.values(BACKUP_STORAGE_KEYS),'uta-local-profile-v1','uta-recent-learn-v1','uta-recent-sing-v1'].map(key=>[key,localStorage.getItem(key)]))
-  async function applyExtras(extras,avatar) {
-    const profile={...extras.profile,avatarStored:Boolean(avatar)}
-    await saveLocalProfile(profile,avatar)
-    await replaceLyricChats(extras.chats)
-    // 原来只要有密钥就永久保存；恢复时保留用户原先的记住密钥选择。
-    // if(extras.ai) await saveAiSettings({...extras.ai,api_key:extras.ai.api_key||'',rememberKey:Boolean(extras.ai.api_key)})
-    if(extras.ai) await saveAiSettings({...extras.ai,api_key:extras.ai.api_key||'',rememberKey:Boolean(extras.ai.rememberKey)&&Boolean(extras.ai.api_key)})
-    for(const [field,key] of [['learn','uta-recent-learn-v1'],['sing','uta-recent-sing-v1']]) {const value=extras.recent?.[field];if(typeof value==='string')localStorage.setItem(key,value);else localStorage.removeItem(key)}
+  if (includeKey) ai.api_key = api_key
+  const profile = { nickname: 'UTA 学习者', ...readProfile() }
+  const avatar = profile.avatarStored ? await loadAvatar() : null
+  const learn = storage.getItem('uta-recent-learn-v1')
+  const sing = storage.getItem('uta-recent-sing-v1')
+  const recent = { learn, sing }
+  if (options.includeRecentSongs !== false) {
+    const rawRecent = Array.isArray(options.recentSongIds)
+      ? options.recentSongIds
+      : readRecentSongIds(storage, typeof learn === 'string' ? learn : '')
+    recent.songs = normalizeRecentSongIdsForCloud(rawRecent, options.validSongIds ?? null)
   }
+  return { extras: { profile, chats: await listChats(), ai, recent }, avatar }
+}
+
+// 恢复点仅用于安卓写入，普通预览和 Web 端沿用原逻辑。密钥只存加密槽或当前会话。
+// 独立密钥槽不进入云快照。
+function recoveryAdapters(){
+  const slot='recovery'
+  let temporary=''
+  return {
+    storage:localStorage,replaceSongs:replaceLocalSongs,
+    saveSecret:async value=>{
+      temporary=sessionStorage.getItem('uta-ai-key-v1')||''
+      await secrets.save({slot,value})
+    },
+    clearSecret:()=>secrets.clear({slot}),
+    async restoreExtras({extras,avatar}){
+      const ai=extras.ai
+      const api_key=ai.rememberKey?(await secrets.load({slot})).value:temporary
+      await saveLocalProfile(extras.profile,avatar)
+      await replaceLyricChats(extras.chats)
+      await saveAiSettings({...ai,api_key:api_key||''})
+    }
+  }
+}
+export async function resumeCloudRecovery(){
+  const adapters=recoveryAdapters()
+  const restored=await recoverPending(adapters)
+  // 上次事务成功后若来不及清理加密槽，在下次冷启动补做。
+  if(!restored)await adapters.clearSecret().catch(()=>{})
+  return restored
+}
+export async function restoreWithRecovery(inspection,options){
+  if(options.androidRecovery!==true||options.mode==='preview')return restoreCloudData(inspection,options)
+  return protectedImport(prepare=>restoreCloudData(inspection,{...options,adapters:{prepare}}),recoveryAdapters())
+}
+
+// 恢复前保留本机原数据；任何部分失败时逐项独立回滚，不让单步二次异常跳过其余可恢复数据。
+export async function restoreCloudData(inspection, options = {}) {
+  const syncRecentSongs = options.syncRecentSongs !== false
+  const adapters = options.adapters || {}
+  // 中文说明：云目录默认只添加新歌；整份恢复必须由界面明确传入 replace。
+  if (inspection.cloudCatalog && options.mode !== 'replace') {
+    // 旧版合并请求不得写入，所有预览只计算本机可追加的歌曲。
+    if (options.mode==='merge') throw new Error('仅支持添加新歌，请重新预览。')
+    return importCloudSongs(inspection, { ...adapters, syncRecentSongs,
+      loadSongs:adapters.loadSongs||adapters.loadLocalSongs,replaceSongs:adapters.replaceSongs||adapters.replaceLocalSongs,
+      digestAudio:adapters.digestCloudAudio||digestCloudAudio,
+      // 原 preview:options.mode==='preview',merge:options.mode==='merge',expected:options.expected
+      preview:options.mode==='preview',addOnlyPreview:true,merge:false })
+
+  }
+  const storage = adapters.storage || localStorage
+  const loadSongs = adapters.loadLocalSongs || loadLocalSongs
+  const replaceSongs = adapters.replaceLocalSongs || replaceLocalSongs
+  const digestAudio = adapters.digestCloudAudio || digestCloudAudio
+  const collectExtras = adapters.collectCloudExtras || ((flag) => collectCloudExtras(flag, { includeRecentSongs: syncRecentSongs, storage }))
+  const saveProfile = adapters.saveLocalProfile || saveLocalProfile
+  const replaceChats = adapters.replaceLyricChats || replaceLyricChats
+  const saveAi = adapters.saveAiSettings || saveAiSettings
+  const builtinSongIds = Array.isArray(options.builtinSongIds) ? options.builtinSongIds : []
+
+  const previousSongs = await loadSongs()
+  const previous = await collectExtras(true)
+  const snapshotKeys = [
+    ...Object.values(BACKUP_STORAGE_KEYS),
+    ...MERGE_KEYS,
+    'uta-local-profile-v1',
+    'uta-recent-learn-v1',
+    'uta-recent-sing-v1',
+    ...(syncRecentSongs ? [RECENT_SONGS_KEY] : []),
+  ]
+  const snapshot = Object.fromEntries(snapshotKeys.map(key => [key, storage.getItem(key)]))
+
+  async function applyExtras(extras, avatar, restoredValidIds) {
+    const profile = { ...extras.profile, avatarStored: Boolean(avatar) }
+    await saveProfile(profile, avatar)
+    await replaceChats(extras.chats)
+    // 原来只要有密钥就永久保存；恢复时保留用户原先的记住密钥选择。
+    if (extras.ai) await saveAi({ ...extras.ai, api_key: extras.ai.api_key || '', rememberKey: Boolean(extras.ai.rememberKey) && Boolean(extras.ai.api_key) })
+    for (const [field, key] of [['learn', 'uta-recent-learn-v1'], ['sing', 'uta-recent-sing-v1']]) {
+      const value = extras.recent?.[field]
+      if (typeof value === 'string' && value && restoredValidIds.has(value)) storage.setItem(key, value)
+      else storage.removeItem(key)
+    }
+    if (syncRecentSongs) {
+      if (Array.isArray(extras.recent?.songs)) {
+        const cleaned = normalizeRecentSongIdsForCloud(extras.recent.songs, restoredValidIds)
+        saveRecentSongIds(storage, cleaned, { strict: true })
+      } else {
+        const fallbackLearn = typeof extras.recent?.learn === 'string' && restoredValidIds.has(extras.recent.learn)
+          ? [extras.recent.learn]
+          : null
+        if (fallbackLearn) saveRecentSongIds(storage, fallbackLearn, { strict: true })
+        else storage.removeItem(RECENT_SONGS_KEY)
+      }
+    }
+  }
+
+  // 整份恢复还会改动头像、个人资料、AI 设置和对话。
+  if(adapters.prepare)await adapters.prepare({songs:previousSongs,previous,
+    before:{...snapshot,'uta-ai-provider-v1':storage.getItem('uta-ai-provider-v1')}})
   try {
     // 仅复用匹配的原始音频，新目录里的歌词、时间戳、封面等资料始终覆盖旧资料。
-    const catalogSongs=inspection.cloudCatalog?await reuseCatalogAudio(inspection.manifest.songs,previousSongs,digestCloudAudio):null
-    // 旧逻辑：// 目录恢复先建立待下载歌曲，封面和进度即时可见；音频由用户逐首选择下载。
-    // 旧逻辑：// 同一附件已经完整下载时保留本机音频，更新云端目录不会逼用户重复下载同一首。
-    // 旧逻辑：const catalogSongs=inspection.cloudCatalog?inspection.manifest.songs.map(song=>{
-    // 旧逻辑：// 已下载的纯歌词也可以复用，不能在每次恢复目录时重新变暗。
-    // 旧逻辑：const local=previousSongs.find(item=>item.id===song.id&&!item.cloudPending&&(item.audioBlob instanceof Blob||item.lyricsOnly===true)&&item.cloudAsset?.sha256===song.cloudAsset.sha256)
-    // 旧逻辑：return local?{...local,...song,lines:local.lines,audioBlob:local.audioBlob,cloudPending:false}:song
-    // 旧逻辑：}):null
-    await replaceLocalSongs(catalogSongs||songsFromLearningBackup(inspection))
-    for(const [field,key] of Object.entries(BACKUP_STORAGE_KEYS)) localStorage.setItem(key,JSON.stringify(inspection.manifest[field]||{}))
-    await applyExtras(inspection.extras,inspection.avatar)
-  } catch(failure) {
-    try {await replaceLocalSongs(previousSongs);await applyExtras(previous.extras,previous.avatar);for(const [key,value] of Object.entries(storage)){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value)}}
-    catch {throw new Error('恢复与回滚未完成，请保留本机数据并重新恢复原备份。')}
+    const catalogSongs = inspection.cloudCatalog ? await reuseCatalogAudio(inspection.manifest.songs, previousSongs, digestAudio) : null
+    const restoredSongs = catalogSongs || songsFromLearningBackup(inspection)
+    const restoredValidIds = new Set([...builtinSongIds, ...restoredSongs.map(song => song.id)])
+    await replaceSongs(restoredSongs)
+    for (const [field, key] of Object.entries(BACKUP_STORAGE_KEYS)) storage.setItem(key, JSON.stringify(inspection.manifest[field] || {}))
+    // 旧快照没有熟词和歌单扩展时，保留本机集合。
+    if(inspection.extras.syncV2){
+      const writes=collectionWrites(inspection.extras.syncV2,JSON.parse(storage.getItem(PLAYLISTS_STORAGE_KEY)||'[]'))
+      for(const [key,value] of Object.entries(writes))storage.setItem(key,value)
+    }
+    await applyExtras(inspection.extras, inspection.avatar, restoredValidIds)
+  } catch (failure) {
+    let rollbackFailed = false
+    try { await replaceSongs(previousSongs) } catch { rollbackFailed = true }
+    try {
+      const profile = { ...previous.extras.profile, avatarStored: Boolean(previous.avatar) }
+      await saveProfile(profile, previous.avatar)
+    } catch { rollbackFailed = true }
+    try { await replaceChats(previous.extras.chats) } catch { rollbackFailed = true }
+    if (previous.extras.ai) {
+      try {
+        await saveAi({
+          ...previous.extras.ai,
+          api_key: previous.extras.ai.api_key || '',
+          rememberKey: Boolean(previous.extras.ai.rememberKey) && Boolean(previous.extras.ai.api_key),
+        })
+      } catch { rollbackFailed = true }
+    }
+    for (const [key, value] of Object.entries(snapshot)) {
+      try {
+        if (value === null) storage.removeItem(key)
+        else storage.setItem(key, value)
+      } catch { rollbackFailed = true }
+    }
+    if (rollbackFailed) {
+      throw new Error('恢复与回滚未完成，请保留本机数据并重新恢复原备份。')
+    }
     throw failure
   }
 }

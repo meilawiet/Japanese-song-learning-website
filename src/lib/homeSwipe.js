@@ -1,6 +1,7 @@
 // 用户现场反馈现有效果与其预期相反，整体对调原物理滑动排列，底栏按钮顺序不变。
 // 原排列：export const HOME_PAGES=['mine','review','learn']
-export const HOME_PAGES=['learn','review','mine']
+// 熟词本移到我的页内。原 export const HOME_PAGES=['learn','review','mine']
+export const HOME_PAGES=['learn','mine']
 export function swipeAxis(dx,dy){
   if(Math.max(Math.abs(dx),Math.abs(dy))<10)return null
   return Math.abs(dx)>Math.abs(dy)*1.25?'horizontal':'vertical'

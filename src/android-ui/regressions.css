@@ -130,3 +130,17 @@
 :root.uta-android-font.uta-refined input[type=range] {
   accent-color: var(--ref-accent);
 }
+/* 弹窗打开时同步锁定歌曲库和选歌弹层自身滚动容器，避免遮罩下方手势穿透。 */
+body[style*="overflow: hidden"] .android-main[data-demo-route="library"],
+body[style*="overflow: hidden"] .study-song-picker {
+  overflow: hidden !important;
+  overscroll-behavior: contain;
+}
+/* 选歌弹层也沿用当前主题的页面底色与返回色，兼容深色与自定义配色。 */
+:root.uta-android-font.uta-refined .study-song-picker {
+  background: var(--ref-page) !important;
+  color: var(--ref-text);
+}
+:root.uta-android-font.uta-refined .study-song-picker .study-picker-close {
+  color: var(--ref-accent);
+}

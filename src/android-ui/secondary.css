@@ -53,3 +53,74 @@
 :root.uta-android-font.uta-refined .unified-study-player,:root.uta-android-font.uta-refined .refined-nav,:root.uta-android-font.uta-refined .review-grade-bar{background:transparent!important;border:0!important;box-shadow:none!important}
 :root.uta-android-font.uta-refined .android-library-song,:root.uta-android-font.uta-refined .review-album,:root.uta-android-font.uta-refined .refined-shortcuts{background-clip:padding-box;outline:0}:root.uta-android-font.uta-refined .settings-heading,:root.uta-android-font.uta-refined .song-editor-head,:root.uta-android-font.uta-refined .refined-dialog-heading{background:transparent}
 :root.uta-android-font.uta-refined .computer-import-dialog .eyebrow{display:none}:root.uta-android-font.uta-refined .computer-import-dialog{padding:var(--ref-5)}:root.uta-android-font.uta-refined .computer-import-dialog h2{font-size:var(--ref-title);margin-block:var(--ref-2) var(--ref-4)}:root.uta-android-font.uta-refined .computer-connect-form input{min-height:var(--ref-field)}:root.uta-android-font.uta-refined .about-check-update{min-height:var(--ref-avatar);border:0;border-block-end:var(--ref-hairline) solid var(--ref-line);border-radius:0;font-size:var(--ref-body)}
+/* 歌曲库分类标签、自定义歌单、排序控制与歌单弹窗；统一使用主题变量并兼容深浅色与字号倍率。 */
+:root.uta-android-font.uta-refined .android-library-tools{margin-block:var(--ref-4) var(--ref-3)}
+:root.uta-android-font.uta-refined .android-library-tabs-row{display:flex;align-items:center;gap:var(--ref-2);margin-block-end:var(--ref-3)}
+:root.uta-android-font.uta-refined .android-library-tabs{display:flex;flex:1;min-width:0;align-items:center;gap:var(--ref-2);overflow-x:auto;overflow-y:hidden;touch-action:pan-x pan-y;scrollbar-width:none;padding-block:2px}
+:root.uta-android-font.uta-refined .android-library-tabs::-webkit-scrollbar{display:none}
+:root.uta-android-font.uta-refined .android-library-tab{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px;max-width:176px;min-height:var(--ref-touch);padding:0 var(--ref-3);border:var(--ref-hairline) solid var(--ref-line);border-radius:999px;background:var(--ref-surface);color:var(--ref-muted);font-size:var(--ref-small);line-height:1.4;white-space:nowrap}
+:root.uta-android-font.uta-refined .android-library-tab.selected{border-color:var(--ref-accent);background:var(--ref-accent);color:var(--uta-on-accent)}
+:root.uta-android-font.uta-refined .android-library-tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root.uta-android-font.uta-refined .android-library-tab-count{font-size:calc(11px * var(--ref-font-scale,1));opacity:.82;font-variant-numeric:tabular-nums}
+:root.uta-android-font.uta-refined .android-library-add-playlist{display:inline-flex;flex:0 0 auto;align-items:center;gap:4px;min-height:var(--ref-touch);padding:0 var(--ref-3);border:var(--ref-hairline) dashed var(--ref-accent);border-radius:999px;background:var(--ref-tint);color:var(--ref-accent);font-size:var(--ref-small);white-space:nowrap}
+:root.uta-android-font.uta-refined .android-library-add-playlist:disabled,:root.uta-android-font.uta-refined .android-library-manage-playlist:disabled{opacity:.48}
+:root.uta-android-font.uta-refined .android-library-controls{display:flex;align-items:center;justify-content:space-between;gap:var(--ref-2);margin-block-end:var(--ref-4)}
+:root.uta-android-font.uta-refined .android-library-sort-trigger,:root.uta-android-font.uta-refined .android-library-manage-playlist{display:inline-flex;align-items:center;gap:6px;min-height:var(--ref-touch);padding:0 var(--ref-3);border:var(--ref-hairline) solid var(--ref-line);border-radius:var(--ref-radius-sm);background:var(--ref-surface);color:var(--ref-text);font-size:var(--ref-small)}
+:root.uta-android-font.uta-refined .android-library-manage-playlist{border-color:transparent;background:var(--ref-tint);color:var(--ref-accent)}
+:root.uta-android-font.uta-refined .android-library-empty-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--ref-2);margin-top:var(--ref-4)}
+:root.uta-android-font.uta-refined .android-library-empty-actions button{margin-top:0;min-height:var(--ref-touch);padding:var(--ref-2) var(--ref-4);border-radius:var(--ref-radius-sm);background:var(--ref-accent);color:var(--uta-on-accent);font-size:var(--ref-small)}
+:root.uta-android-font.uta-refined .android-library-empty-actions button.secondary{background:var(--ref-tint);color:var(--ref-accent)}
+:root.uta-android-font.uta-refined .android-library-menu-backdrop{z-index:46;background:var(--uta-overlay,rgba(15,20,34,.44))}
+:root.uta-android-font.uta-refined .android-library-menu{max-height:85vh;overflow-y:auto;overscroll-behavior:contain;background:var(--ref-surface);color:var(--ref-text);box-shadow:none}
+:root.uta-android-font.uta-refined .android-library-menu-handle{background:var(--ref-line)}
+:root.uta-android-font.uta-refined .android-library-menu strong{color:var(--ref-text)}
+:root.uta-android-font.uta-refined .android-library-menu button{border-top-color:var(--ref-line);color:var(--ref-text)}
+:root.uta-android-font.uta-refined .android-library-menu button.danger{color:var(--ref-danger,#c24a3e)}
+:root.uta-android-font.uta-refined .android-library-menu button:disabled{color:var(--ref-muted);opacity:.6}
+:root.uta-android-font.uta-refined .android-library-sort-option{display:flex!important;align-items:center;justify-content:space-between}
+:root.uta-android-font.uta-refined .android-library-sort-option.selected{color:var(--ref-accent)!important;font-weight:620}
+:root.uta-android-font.uta-refined .android-library-modal-backdrop{position:fixed;inset:0;z-index:48;display:grid;place-items:center;padding:var(--ref-4);background:var(--uta-overlay,rgba(15,20,34,.44))}
+:root.uta-android-font.uta-refined .android-library-modal{display:flex;flex-direction:column;width:min(var(--ref-modal-width),100%);max-height:var(--ref-modal-height);overflow:hidden;border-radius:var(--ref-radius-lg);background:var(--ref-surface);color:var(--ref-text);outline:0}
+:root.uta-android-font.uta-refined .android-library-modal-head{display:flex;align-items:center;justify-content:space-between;gap:var(--ref-2);flex:none;padding:var(--ref-3) var(--ref-4);border-block-end:var(--ref-hairline) solid var(--ref-line)}
+:root.uta-android-font.uta-refined .android-library-modal-head>div{flex:1;min-width:0}
+:root.uta-android-font.uta-refined .android-library-modal-head h2{margin:0;font-size:var(--ref-heading);line-height:1.4;color:var(--ref-text)}
+:root.uta-android-font.uta-refined .android-library-modal-head p{margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--ref-small);color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-library-modal-head>button{display:grid;place-items:center;width:var(--ref-touch);height:var(--ref-touch);border:0;border-radius:var(--ref-radius-sm);background:transparent;color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-library-modal-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--ref-4);display:flex;flex-direction:column;gap:var(--ref-3)}
+:root.uta-android-font.uta-refined .android-library-field{display:flex;flex-direction:column;gap:var(--ref-2);font-size:var(--ref-small);color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-library-field input,:root.uta-android-font.uta-refined .android-library-inline-create input{width:100%;min-width:0;min-height:var(--ref-field);padding:var(--ref-2) var(--ref-3);border:var(--ref-hairline) solid var(--ref-line);border-radius:var(--ref-radius-sm);background:var(--ref-page);color:var(--ref-text);font-size:var(--ref-body)}
+:root.uta-android-font.uta-refined .android-library-modal-error{margin:0;color:var(--ref-danger,#c24a3e);font-size:var(--ref-small)}
+:root.uta-android-font.uta-refined .android-library-modal-empty{margin:var(--ref-2) 0;color:var(--ref-muted);font-size:var(--ref-small);line-height:1.6}
+:root.uta-android-font.uta-refined .android-library-picker-section{display:flex;flex-direction:column;gap:var(--ref-2)}
+:root.uta-android-font.uta-refined .android-library-picker-head{display:flex;flex-direction:column;gap:var(--ref-2);font-size:var(--ref-small);color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-library-mini-search{display:flex;align-items:center;gap:8px;min-height:42px;padding:0 var(--ref-3);border:var(--ref-hairline) solid var(--ref-line);border-radius:var(--ref-radius-sm);background:var(--ref-page);color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-library-mini-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ref-text);font-size:var(--ref-small)}
+:root.uta-android-font.uta-refined .android-library-check-list{display:flex;flex-direction:column;gap:6px}
+:root.uta-android-font.uta-refined .android-library-check-item{display:flex;align-items:center;gap:var(--ref-3);min-height:var(--ref-touch);padding:var(--ref-2) var(--ref-3);border:var(--ref-hairline) solid var(--ref-line);border-radius:var(--ref-radius-sm);background:var(--ref-page);cursor:pointer}
+:root.uta-android-font.uta-refined .android-library-check-item>span{flex:1;min-width:0}
+:root.uta-android-font.uta-refined .android-library-check-item strong,:root.uta-android-font.uta-refined .android-library-check-item small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root.uta-android-font.uta-refined .android-library-check-item strong{font-size:var(--ref-body);color:var(--ref-text);line-height:1.4}
+:root.uta-android-font.uta-refined .android-library-check-item small{font-size:var(--ref-small);color:var(--ref-muted);line-height:1.4}
+:root.uta-android-font.uta-refined .android-library-inline-create{display:flex;align-items:center;gap:var(--ref-2);margin-top:var(--ref-1)}
+:root.uta-android-font.uta-refined .android-library-inline-create input{flex:1}
+:root.uta-android-font.uta-refined .android-library-inline-create button{display:inline-flex;flex:0 0 auto;align-items:center;gap:5px;min-height:var(--ref-field);padding:0 var(--ref-3);border:0;border-radius:var(--ref-radius-sm);background:var(--ref-tint);color:var(--ref-accent);font-size:var(--ref-small);white-space:nowrap}
+:root.uta-android-font.uta-refined .android-library-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:var(--ref-2);flex:none;padding:var(--ref-3) var(--ref-4);border-block-start:var(--ref-hairline) solid var(--ref-line);background:var(--ref-surface)}
+:root.uta-android-font.uta-refined .android-library-modal-spacer{flex:1}
+:root.uta-android-font.uta-refined .android-library-modal-actions button{display:inline-flex;align-items:center;gap:5px;min-height:var(--ref-touch);padding:0 var(--ref-4);border:0;border-radius:var(--ref-radius-sm);background:transparent;color:var(--ref-muted);font-size:var(--ref-body)}
+:root.uta-android-font.uta-refined .android-library-modal-actions button.primary{background:var(--ref-accent);color:var(--uta-on-accent)}
+:root.uta-android-font.uta-refined .android-library-modal-actions button.danger{color:var(--ref-danger,#c24a3e);padding-inline:var(--ref-2)}
+:root.uta-android-font.uta-refined .android-library-modal-actions button:disabled{opacity:.48}
+
+/* 歌单封面与头部共用语义色；窄屏换行，不挤压名称和触控按钮。 */
+:root.uta-android-font.uta-refined .android-playlist-header{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ref-3);padding:var(--ref-4);margin-block-end:var(--ref-4);border-radius:var(--ref-radius);background:var(--ref-surface);color:var(--ref-text)}
+:root.uta-android-font.uta-refined .android-playlist-cover{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 80px;width:80px;height:80px;overflow:hidden;border-radius:var(--ref-radius-sm);background:linear-gradient(135deg,var(--ref-accent),var(--ref-muted));color:var(--uta-on-accent);font-size:calc(32px * var(--ref-font-scale,1));font-weight:650;line-height:1}
+:root.uta-android-font.uta-refined .android-playlist-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+:root.uta-android-font.uta-refined .android-playlist-cover img[hidden]{display:none}
+:root.uta-android-font.uta-refined .android-library-check-item>.android-playlist-cover.small{flex:0 0 var(--ref-cover);width:var(--ref-cover);height:var(--ref-cover);font-size:calc(22px * var(--ref-font-scale,1))}
+:root.uta-android-font.uta-refined .android-playlist-info{flex:1;min-width:100px;overflow-wrap:anywhere}
+:root.uta-android-font.uta-refined .android-playlist-info h2{margin:0;font-size:var(--ref-heading);line-height:1.4;color:var(--ref-text)}
+:root.uta-android-font.uta-refined .android-playlist-info p{margin:var(--ref-1) 0 0;font-size:var(--ref-small);color:var(--ref-muted)}
+:root.uta-android-font.uta-refined .android-playlist-cover-editor{display:flex;align-items:center;flex-wrap:wrap;gap:var(--ref-3)}
+:root.uta-android-font.uta-refined .android-playlist-cover-actions{display:flex;flex-wrap:wrap;gap:var(--ref-2);flex:1;min-width:120px}
+:root.uta-android-font.uta-refined .android-playlist-cover-actions button{min-width:var(--ref-touch);min-height:var(--ref-touch);padding:var(--ref-2) var(--ref-3);border:0;border-radius:var(--ref-radius-sm);background:var(--ref-tint);color:var(--ref-accent);font-size:var(--ref-small)}
+:root.uta-android-font.uta-refined .android-playlist-cover-actions button:disabled{opacity:.48}

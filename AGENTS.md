@@ -28,3 +28,9 @@
 - 使用 `scripts/publish-android.mjs` 先生成发布计划，用户明确授权当次发布和上传后才执行 `--publish`。Gitee 附件必须匿名完整下载验摘要；两平台均成功核验后，才将本批待发布项结转。Gitee 为资源与发行仓库，不向其推送安卓源码或覆盖字体文件。
 - 后续 GitHub Release 保留简洁的更新内容，不添加“升级说明”章节。
 - 发布附件只上传正式 APK，不上传独立的 `.sha256` 文件。本地校验及应用更新使用的 GitHub APK asset digest、发行签名校验继续保留。
+
+## 云同步双端协作（2026-12-15）
+
+同仓库公开协作目录 https://github.com/meilawiet/Japanese-song-learning-website/tree/codex/uta-shared/UTA-Shared ，总任务 https://github.com/meilawiet/Japanese-song-learning-website/issues/3 。安卓在 android-dev 先开发，Windows 由同学的 Codex 在 Windows-exe 接手。仅共享协议、合成样例和交接资料存入 codex/uta-shared，客户端源码不进入共享分支。
+
+每次涉及云同步，先读取共享分支最新 README.md、AGENTS.md、handoff.json、ROADMAP.md、PROTOCOL.md 和已确认决策。按 S1 → S2 → S3 开发。每阶段同步维护本地交接草稿，写明两端入口、字段与兼容、验收样例、实际测试及未验项。安卓实现并验证后才将对应任务标为 ready，Windows 未验不能标为双端通过。上传前复核远程变更、README 和敏感信息，按当次授权更新共享分支及总任务；未授权时保留本地草稿并明确尚未公开的内容。不要合并共享分支到任一客户端。用户最终只需向同学提供共享目录链接。

@@ -6,12 +6,12 @@ export function MasteredWordButton({ word, onClick }) {
   return <button type="button" className="mastered-word-mark" aria-label={`标记 ${word.surface} 为完全掌握`} onClick={onClick}>熟</button>
 }
 
-export default function MasteredWords({ words, onRemove }) {
-  // 熟词本直接通过主导航进入，沿用学习和我的页面的标题样式。
-  return <section className="refined-home mastered-words-page" aria-label="熟词本">
-    <header className="refined-page-heading">
+export default function MasteredWords({ words, onRemove, embedded=false }) {
+  // 嵌入我的页时复用页签标题，独立显示时仍保留原标题。
+  return <section className={embedded?"mastered-words-page mine-words":"refined-home mastered-words-page"} aria-label="熟词本">
+    {!embedded&&<header className="refined-page-heading">
       <h1>熟词本</h1>
-    </header>
+    </header>}
     <p className="mastered-words-hint">加入熟词本的单词会从 AI 的单词讲解中跳过。移出后可再次讲解。</p>
     {words.length ? <ul className="mastered-words-list">
       {sortedMasteredWords(words).map(word => {

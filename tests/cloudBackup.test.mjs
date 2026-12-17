@@ -13,6 +13,15 @@ test('新云备份保留完整非音频资料、头像、对话与学习记录�
   assert.equal(restored.manifest.songs[0].lines[0].text,song.lines[0].text);assert.equal(restored.manifest.songs[0].cloudPending,false)
   assert.deepEqual(restored.extras.chats,extras.chats);assert.ok(!Object.hasOwn(restored.extras.ai,'api_key'))
 })
+test('云备份支持合法 recent.songs 往返，并拒绝畸形或超限 recent.songs',async()=>{
+  const core=createLearningBackup([],state)
+  const withRecent=createCloudBackup(core,{...extras,recent:{...extras.recent,songs:['local-test']}})
+  const restored=await inspectCloudBackup(withRecent)
+  assert.deepEqual(restored.extras.recent.songs,['local-test'])
+  assert.throws(()=>createCloudBackup(core,{...extras,recent:{...extras.recent,songs:['x'.repeat(129)]}}),/最近学习记录格式无效/)
+  assert.throws(()=>createCloudBackup(core,{...extras,recent:{...extras.recent,songs:Array.from({length:1001},(_,i)=>`s-${i}`)}}),/最近学习记录格式无效/)
+  assert.throws(()=>createCloudBackup(core,{...extras,recent:'bad'}),/最近学习记录格式无效/)
+})
 test('主动包含Key可读取，新云备份截断/非法资料/旧云格式均明确拒绝',async()=>{
   const core=createLearningBackup([],state),file=createCloudBackup(core,{...extras,ai:{...extras.ai,api_key:'synthetic-not-a-real-key'}})
   assert.equal((await inspectCloudBackup(file)).extras.ai.api_key,'synthetic-not-a-real-key')

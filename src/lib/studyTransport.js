@@ -1,4 +1,5 @@
 import { hasLyricTimeline, lyricDuration } from './lyricDocument.js'
+import { normalizeRepeat } from './studyRepeat.js'
 
 // 有声与静音共用同一时间轴，时间戳缺失时只允许阅读，绝不把 null 当作零秒。
 export function studyLineAt(lines, time) {
@@ -17,7 +18,9 @@ export class StudyTransport {
     this.options = options
     this.listeners = new Set()
     // 原状态不含选段：{ time: 0, duration: 0, playing: false, busy: false, mode: 'sentence', ready: false, silent: true }
-    this.state = { time: 0, duration: 0, playing: false, busy: false, mode: 'sentence', ready: false, silent: true, range: null, rangeAnchorId: null }
+    // 原有播放字段不变。跟读只在当前学习页生效，停顿计时不依赖音频倍速。
+    this.state = { time: 0, duration: 0, playing: false, busy: false, mode: 'sentence', ready: false, silent: true, range: null, rangeAnchorId: null,
+      repeat: null, round: 0, gapLeft: null }
     this.version = 0
     this.lastTick = 0
     this.finished = false
@@ -49,7 +52,9 @@ export class StudyTransport {
     // 切歌、离页或时间轴修改都丢弃临时选段，不写入歌曲及学习数据。
     // this.publish({ time: 0, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio })
     this.singleOverride = false
-    this.publish({ time: 0, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio, range: null, rangeAnchorId: null })
+    // 每次重新配置都取消上一首的跟读，数值偏好由播放器单独保存。
+    this.publish({ time: 0, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio, range: null, rangeAnchorId: null,
+      repeat: null, round: 0, gapLeft: null })
     if (enabled) this.select(song.lines[0]?.id)
   }
   refreshDuration() {
@@ -61,7 +66,39 @@ export class StudyTransport {
     this.version++
     this.cancelWait?.()
     this.audio()?.pause()
-    if (this.state.playing || this.state.busy) this.publish({ playing: false, busy: false })
+    // 停顿时按暂停直接取消待播轮次，原播放中暂停仍可继续本遍。
+    // if (this.state.playing || this.state.busy) this.publish({ playing: false, busy: false })
+    if (this.state.gapLeft != null) this.publish({ gapLeft: null, round: 0 })
+    else if (this.state.playing || this.state.busy) this.publish({ playing: false, busy: false })
+  }
+  // 开启时从当前句或选段开头准备，等待用户点播，不在设置面板中突然出声。
+  setRepeat(options) {
+    if (options && !this.state.ready) return
+    this.pause()
+    this.singleOverride = false
+    const repeat = options ? normalizeRepeat(options) : null
+    if (repeat) {
+      this.segmentId = this.state.range?.startId ?? this.selected
+      this.finished = true
+    }
+    this.publish({ repeat, round: 0, mode: repeat ? 'sentence' : this.state.mode })
+  }
+  repeatStart() {
+    return this.rangeBounds()?.start ?? this.song.lines.find(line => line.id === this.segmentId)?.start ?? 0
+  }
+  // 复用播放器的时钟，不另建可能在离页后唤醒旧歌曲的定时器。
+  resumeRepeat() {
+    const { repeat, gapLeft, round } = this.state
+    if (!repeat || gapLeft == null || !this.enabled) return
+    // 原整秒倒计时向上取整；小数停顿先显示精确设定值，不把 0.5 秒写成 1 秒。
+    const left = Math.min(repeat.gap, Math.max(0, Math.ceil((this.gapUntil - this.now()) / 1000)))
+    if (left > 0) {
+      if (left !== gapLeft) this.publish({ gapLeft: left })
+      return
+    }
+    this.segmentId = this.state.range?.startId ?? this.segmentId
+    this.select(this.segmentId)
+    void this.start(this.repeatStart(), round + 1)
   }
   // 按歌词数组位置判断范围，兼容不连续、非数字句子标识及反向选择。
   inRange(id) {
@@ -80,7 +117,7 @@ export class StudyTransport {
     this.singleOverride = false
     this.finished = false
     this.segmentId = this.selected
-    this.publish({ range: null, rangeAnchorId: null })
+    this.publish({ range: null, rangeAnchorId: null, round: 0 }) // 新选区重新计数。
   }
   // 第一次双击仅选起点；第二次双击仅确定并高亮范围，按用户要求不自动播放。
   doubleTapLine = id => {
@@ -106,11 +143,12 @@ export class StudyTransport {
     // 原无条件定位：this.audioTime(this.song.lines[startIndex].start)
     // this.publish({ range, rangeAnchorId: null, time: this.song.lines[startIndex].start })
     if (this.state.ready) this.audioTime(this.song.lines[startIndex].start)
-    this.publish({ range, rangeAnchorId: null, ...(this.state.ready ? { time: this.song.lines[startIndex].start } : {}) })
+    this.publish({ range, rangeAnchorId: null, round: 0, ...(this.state.ready ? { time: this.song.lines[startIndex].start } : {}) })
   }
-  // 段内任一句都是同一热区：播放中单击暂停，否则从段首播放一次。
+  // 段内任一句都是同一热区，未开启跟读时仍只播一次。
   playRange = () => {
     if (!this.state.range || !this.state.ready) return
+    if (this.state.gapLeft != null) { this.pause(); return } // 段内轻点也能停止等待。
     if (this.state.playing || this.state.busy) { this.pause(); return }
     this.singleOverride = false
     this.segmentId = this.state.range.startId
@@ -132,12 +170,13 @@ export class StudyTransport {
       audio.load()
     })
   }
-  async start(time = this.state.time) {
+  // 原签名 async start(time = this.state.time)，默认从第一遍开始。
+  async start(time = this.state.time, round = 1) {
     if (!this.state.ready) return
     this.pause()
     const version = ++this.version
     this.finished = false
-    this.publish({ busy: this.hasAudio })
+    this.publish({ busy: this.hasAudio, round: this.state.repeat && !this.singleOverride ? round : 0 })
     try {
       if (this.hasAudio) {
         const audio = this.audio()
@@ -165,6 +204,7 @@ export class StudyTransport {
     }
   }
   toggle = () => {
+    if (this.state.gapLeft != null) { this.pause(); return }
     if (this.state.playing || this.state.busy) { this.pause(); return }
     let time = this.state.time
     this.singleOverride = false
@@ -173,10 +213,14 @@ export class StudyTransport {
     // 原来仅凭 finished 判断。手动拖到曲末也应从整曲、选段或当前句的起点重播。
     const atEnd = this.hasAudio && (this.audio()?.ended || (this.state.duration > 0 && time >= this.state.duration))
     if (this.finished || atEnd) time = this.rangeBounds()?.start ?? (this.state.mode === 'sentence' ? this.song.lines.find(line => line.id === this.segmentId)?.start || 0 : 0)
-    void this.start(time)
+    // 原 void this.start(time)，暂停后仍从当前遍继续，完成后从第一遍重播。
+    if (this.state.repeat && (this.finished || atEnd)) this.select(this.state.range?.startId ?? this.segmentId)
+    void this.start(time, this.finished || atEnd ? 1 : this.state.round || 1)
   }
   seek = value => {
     if (!this.state.ready || !Number.isFinite(Number(value))) return
+    // 手动跳转使旧倒计时失效，不让旧选区在拖动后重新播放。
+    if (this.state.gapLeft != null || (this.state.repeat && this.state.busy)) this.pause()
     const time = Math.max(0, Math.min(this.state.duration, Number(value)))
     // 段内拖动仍受段尾约束，拖到段外或选点时拖动则恢复普通播放。
     const bounds = this.rangeBounds()
@@ -187,7 +231,7 @@ export class StudyTransport {
     const line = studyLineAt(this.song.lines, time)
     this.segmentId = line?.id
     this.select(line?.id)
-    this.publish({ time })
+    this.publish({ time, round: this.state.repeat && this.state.playing && !this.singleOverride ? 1 : 0 })
   }
   playLine = (id, once = false) => {
     const line = this.song?.lines.find(item => item.id === id)
@@ -196,6 +240,7 @@ export class StudyTransport {
     // 修正为段外单击只退出并暂停，不跳转或启动被点句；下一次单击再走普通播放。
     if (!once && this.inRange(id)) { this.playRange(); return }
     if (!once && (this.state.range || this.state.rangeAnchorId != null)) { this.clearRange(); return }
+    if (!once && this.state.gapLeft != null && this.selected === id) { this.pause(); return }
     // AI 复核的明确单句试听仍允许清除范围后按原逻辑启动。
     this.clearRange()
     if (this.state.playing && this.selected === id) { this.pause(); return }
@@ -207,6 +252,8 @@ export class StudyTransport {
   }
   setMode = mode => {
     if (!['sentence', 'continuous'].includes(mode) || mode === this.state.mode) return
+    // 连续跟唱不受逐句循环的次数限制。
+    if (this.state.repeat) this.setRepeat(null)
     // 主动切换练习模式时结束临时选段，避免隐藏的段尾继续限制普通播放。
     this.clearRange()
     this.segmentId = this.selected
@@ -219,6 +266,9 @@ export class StudyTransport {
     return this.rangeBounds()?.end ?? (this.state.mode === 'sentence' || this.singleOverride ? studyLineEnd(this.song.lines, this.segmentId, this.state.duration) : this.state.duration)
   }
   finishPlayback(time, atMediaEnd) {
+    // 只有实际播放到末尾才能进入下一遍。媒体 pause / ended 乱序时不得复活已取消的任务。
+    const { repeat, round, playing } = this.state
+    const again = playing && repeat && !this.singleOverride && round > 0 && round < repeat.count && time > this.repeatStart()
     // 选段停止时保留段尾高亮；跟唱停在实际播放到的最后一句。
     if (this.state.range) this.select(this.state.range.endId)
     else if (this.state.mode === 'continuous') this.select(studyLineAt(this.song.lines, time)?.id)
@@ -226,7 +276,12 @@ export class StudyTransport {
     this.pause()
     // 原来每次停止都会回写 currentTime。自然播完时保留媒体自身的结束状态。
     if (!atMediaEnd) this.audioTime(time)
-    this.publish({ time })
+    // 原 this.publish({ time })。最后一遍立即结束，零秒间隔直接从句首重播。
+    if (again) {
+      this.gapUntil = this.now() + repeat.gap * 1000
+      this.publish({ time, gapLeft: repeat.gap })
+      if (!repeat.gap) this.resumeRepeat()
+    } else this.publish({ time, round: 0 })
   }
   handleMediaEnd = () => {
     const audio = this.hasAudio ? this.audio() : null
@@ -235,12 +290,13 @@ export class StudyTransport {
     this.finishPlayback(Math.min(audio.currentTime, this.playbackEnd()), true)
   }
   tick = () => {
+    if (this.state.gapLeft != null) { this.resumeRepeat(); return }
     if (!this.state.playing || !this.enabled) return
     const now = this.now(), elapsed = Math.max(0, (now - this.lastTick) / 1000)
     this.lastTick = now
     const audio = this.hasAudio ? this.audio() : null
     const time = this.hasAudio ? audio?.currentTime ?? this.state.time : this.state.time + elapsed * (this.options.rate || 1)
-    // 原边界仅分单句与整曲；选段优先，包含结束句且只播放一次，不自动无限循环。
+    // 原边界仅分单句与整曲。选段包含结束句，有限次重播统一在 finishPlayback 结算。
     // const end = this.state.mode === 'sentence' || this.singleOverride ? studyLineEnd(this.song.lines, this.segmentId, this.state.duration) : this.state.duration
     const end = this.playbackEnd()
     if (audio?.ended) {

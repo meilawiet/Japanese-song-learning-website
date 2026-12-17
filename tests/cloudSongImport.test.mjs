@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import { importCloudSongs } from '../src/lib/cloudSongImport.js'
 import { BACKUP_STORAGE_KEYS } from '../src/lib/learningBackup.js'
 import { readCloudAudioAsset } from '../src/lib/cloudSongBackup.js'
+import { RECENT_SONGS_KEY } from '../src/lib/recentSongs.js'
 
 // 中文说明：原创夹具模拟电脑旧记录与手机新记录，不触碰真实设备或云盘。
-const song = id => ({ id, title: '原创歌曲', artist: '测试', lyricsOnly: true, lines: [{ id: 0, start: 0, text: '原创句', translation: '' }] })
+// 这些用例模拟互不相同的独立歌曲，异号同曲由 S2 专项测试覆盖。
+const song = id => ({ id, title: '原创歌曲'+id, artist: '测试', lyricsOnly: true, lines: [{ id: 0, start: 0, text: '原创句', translation: '' }] })
 function fixture() {
   let songs = [song('local-a'), song('local-phone')], writes = 0, fail = false
   const state = { progress: { learnedBySong: { 'local-a': [0, 1], 'local-phone': [0] }, reviewItems: [], favoriteSongIds: [], corrections: { 'local-a:0:0': '' }, meaningOverrides: { '本机': '释义' }, playbackRate: 0.5 }, annotations: { 'local-a': [{ id: 0, text: '本机缓存' }] }, aiReviews: { 'local-a': { note: '本机AI' } }, sentenceExplanations: { 'local-a': { 0: { note: '本机讲解' } } }, artworkOverrides: { 'local-a': { artworkUrl: '本机封面' } } }
@@ -62,4 +64,36 @@ test('新歌音频下载装配不修改学习存储，保留云目录歌词', as
   const descriptor = { ...song('local-new'), lyricsOnly: false, cloudPending: true, cloudAudio: { name: '_uta-audio-' + sha256 + '.bin', size: blob.size, sha256, type: 'audio/wav' } }
   const downloaded = await readCloudAudioAsset(blob, descriptor)
   assert.equal(downloaded.cloudPending, false); assert.deepEqual(downloaded.lines, descriptor.lines); assert.deepEqual(f.memory, before)
+})
+test('新增导歌保留本机最近学习顺序在前，追加新歌的云端最近记录；失败时完整回滚 recent', async () => {
+  const f = fixture()
+  f.memory.set(RECENT_SONGS_KEY, JSON.stringify(['local-phone', 'local-a']))
+  const incomingWithRecent = { ...f.incoming, extras: { recent: { songs: ['local-new', 'local-a', 'cloud-ignored'] } } }
+  const result = await importCloudSongs(incomingWithRecent, f.adapters)
+  assert.deepEqual(result, { added: 1, skipped: 1 })
+  assert.deepEqual(JSON.parse(f.memory.get(RECENT_SONGS_KEY)), ['local-phone', 'local-a', 'local-new'])
+
+  // 写入失败时回滚 recent
+  const f2 = fixture()
+  f2.memory.set(RECENT_SONGS_KEY, JSON.stringify(['local-phone']))
+  f2.failNext()
+  await assert.rejects(importCloudSongs(incomingWithRecent, f2.adapters), /模拟存储满/)
+  assert.deepEqual(JSON.parse(f2.memory.get(RECENT_SONGS_KEY)), ['local-phone'])
+
+  // 回滚阶段即使 replaceSongs 发生二次异常，所有学习存储键与 recent 仍逐键恢复
+  const f3 = fixture()
+  f3.memory.set(RECENT_SONGS_KEY, JSON.stringify(['local-phone']))
+  let replaceCount = 0
+  const flakyAdapters = {
+    ...f3.adapters,
+    replaceSongs: async value => {
+      replaceCount++
+      if (replaceCount === 2) throw new Error('模拟回滚 IDB 失败')
+      return f3.adapters.replaceSongs(value)
+    },
+  }
+  f3.failNext()
+  await assert.rejects(importCloudSongs(incomingWithRecent, flakyAdapters), /添加新歌与回滚未完成/)
+  assert.deepEqual(JSON.parse(f3.memory.get(RECENT_SONGS_KEY)), ['local-phone'])
+  assert.equal(f3.memory.get(BACKUP_STORAGE_KEYS.progress), f3.original.get(BACKUP_STORAGE_KEYS.progress))
 })

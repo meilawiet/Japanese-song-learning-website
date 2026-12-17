@@ -31,6 +31,9 @@ export default function useStudyPlayback({ enabled, song, audioRef, audioUrl, ra
       else if (audio?.paused && transport.state.playing) transport.pause()
     }
     const failed = () => { transport.pause(); latest.current.onError('音频无法播放，请检查歌曲文件。') }
+    // 系统切到后台时停止跟读，避免锁屏后或回到前台时突然开始下一遍。
+    const hidden = () => { if (document.hidden && transport.state.repeat) transport.pause() }
+    document.addEventListener('visibilitychange', hidden)
     audio?.addEventListener('loadedmetadata', metadata)
     audio?.addEventListener('pause', paused)
     // 原 ended 走 tick，先收到 pause 时会因已停止而跳过结算。
@@ -38,6 +41,7 @@ export default function useStudyPlayback({ enabled, song, audioRef, audioUrl, ra
     audio?.addEventListener('error', failed)
     return () => {
       clearInterval(tick); transport.pause()
+      document.removeEventListener('visibilitychange', hidden)
       audio?.removeEventListener('loadedmetadata', metadata); audio?.removeEventListener('pause', paused); audio?.removeEventListener('ended', transport.handleMediaEnd)
       audio?.removeEventListener('error', failed)
     }

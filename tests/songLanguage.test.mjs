@@ -67,6 +67,32 @@ test('语言、单曲显示偏好、人工输入类型和待分配内容完整�
   assert.throws(()=>createLearningBackup([song],invalid),/语言|显示选项/)
 })
 
+// 默认偏好和单曲偏好即使当前数值相同也有不同的继承语义。
+import { resolveSongReading, withSongReading } from '../src/lib/songLanguage.js'
+
+test('四曲切换默认注音，只保留 A 手动选的双注音，B 的其他设置不阻止跟随',()=>{
+  const initial={A:{romajiPosition:'below',showTranslation:false},B:{language:'ja',showTranslation:true}}
+  const settings=withSongReading(initial,'A','both')
+  const after=JSON.parse(JSON.stringify(settings))
+  const show=style=>['A','B','C','D'].map(id=>resolveSongReading('ja',after[id],style))
+  assert.deepEqual(show('both'),['both','both','both','both'])
+  for(const style of ['none','hiragana','romaji']) assert.deepEqual(show(style),['both',style,style,style])
+  assert.deepEqual(withSongReading(after,'A',null),initial)
+  assert.equal(resolveSongReading('ja',withSongReading(after,'A',null).A,'romaji'),'romaji')
+  assert.equal(resolveSongReading('ja',{readingStyle:'none'},'both'),'none')
+  assert.equal(resolveSongReading('zh',{},'both'),'none')
+  assert.equal(resolveSongReading('ko',{},'hiragana'),'none')
+})
+
+test('本曲跟随和显式相同值的选中项不同，默认选择器不冒充单曲偏好',async()=>{
+  const Options=(await vite.ssrLoadModule('/src/components/ReadingStyleOptions.jsx')).default
+  const render=override=>renderToStaticMarkup(createElement(Options,{override,includeNone:true,readingStyle:'both',defaultStyle:'both',onDefaultStyle(){},onReadingStyle(){}}))
+  assert.match(render(undefined),/checked="" value="inherit"/)
+  assert.match(render('both'),/checked="" value="both"/)
+  assert.match(render('both'),/跟随默认（双注音）/)
+  assert.match(render('both'),/默认注音方式/)
+})
+
 let vite
 before(async()=>{vite=await createServer({server:{middlewareMode:true,watch:{ignored:['**/.tools/**','**/server/.venv/**']}},appType:'custom',logLevel:'silent'})})
 after(async()=>{await vite?.close()})

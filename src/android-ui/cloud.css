@@ -1,0 +1,170 @@
+/* 与“我的”共用背景、文字、强调色和卡片透明度。独立命名防止旧设置表单继承深蓝底或白色操作栏。 */
+.dav-page,.dav-fields{
+  --dav-note:calc(12px * var(--ref-font-scale,1));
+  --dav-gap:14px;
+  color:var(--ref-text);font-family:var(--sans);font-size:var(--ref-body);line-height:1.5;
+  min-width:0;overflow-wrap:anywhere
+}
+:root.uta-refined .dav-page{
+  height:100%;overflow:auto;overscroll-behavior:contain;
+  padding:0 max(16px,calc((100% - 610px)/2)) calc(28px + env(safe-area-inset-bottom));
+  background:transparent
+}
+.dav-page button,.dav-fields button,.dav-options summary{
+  color:inherit;background:transparent;font:inherit;display:flex;align-items:center;justify-content:center;
+  min-width:0;min-height:44px;border:0;padding:0;gap:8px;cursor:pointer
+}
+.dav-page svg{flex:none}
+.dav-page button:disabled,.dav-fields button:disabled{opacity:.5}
+.dav-page button:active,.dav-fields button:active{opacity:.74}
+.dav-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;padding:5px 0 11px;font-size:var(--ref-heading)}
+.dav-card{
+  padding:16px;border-radius:var(--ref-radius);border:1px solid var(--ref-line);
+  background:var(--ref-surface);background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.87));
+  backdrop-filter:blur(12px);margin-bottom:var(--dav-gap)
+}
+.dav-row,.dav-page .dav-row{display:flex;align-items:center;width:100%;justify-content:flex-start;gap:12px;text-align:start}
+.dav-row>svg{color:var(--ref-accent)}
+.dav-page small,.dav-page p,.dav-fields p{color:var(--ref-muted);font-size:var(--dav-note);line-height:1.6;font-weight:400}
+.dav-page p,.dav-fields p{margin:8px 0 0}
+.dav-page small{display:block}
+.dav-icon{width:46px;height:46px;border-radius:50%;background:var(--ref-tint);color:var(--ref-accent);display:grid;place-items:center;flex:none}
+.dav-info{flex:1;min-width:0}
+.dav-name{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dav-name strong{font-size:var(--ref-heading)}
+.dav-name span{font-size:var(--dav-note);color:var(--ref-muted)}
+.dav-name span:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
+.dav-name [data-ok=true]:before{background:var(--ref-accent)}
+.dav-service button{width:100%;margin-top:16px}
+.dav-actions{display:grid;grid-template-columns:1fr 1.25fr;gap:12px;margin-top:14px}
+/* 单独设置颜色属性，保证 WebView 和外观编辑器都能读取按钮底色。 */
+:root.uta-refined .dav-actions button{background-color:var(--ref-surface);color:var(--ref-accent);border-radius:var(--ref-radius-sm);border:1px solid var(--ref-line);padding:8px}
+:root.uta-refined .dav-page button.dav-primary,:root.uta-refined .dav-fields .dav-modes button[aria-pressed=true]{
+  color:var(--uta-on-accent,#fff);background-color:var(--ref-accent);font-weight:600;
+  border-radius:var(--ref-radius-sm);border-color:transparent
+}
+.dav-page .dav-primary{min-height:var(--ref-touch)}
+.dav-options,.dav-files{padding-block:0}
+.dav-page .dav-options>*+*,.dav-page .dav-files>*+*{border-top:1px solid var(--ref-line)}
+.dav-options .dav-row{min-height:52px;gap:10px;padding:6px 0}
+/* 原上传行的箭头定位 .dav-options .dav-row small,.dav-options>button:last-child>svg:last-child{margin-left:auto} */
+.dav-options .dav-row small{margin-left:auto}
+/* 上传操作与下载预览共用浅色按钮样式，确认弹窗随外观主题变化。 */
+.dav-page .dav-manual-upload>button{
+  flex:none;margin-left:auto;padding:0 18px;border-radius:22px;
+  background:var(--ref-tint);color:var(--ref-accent);font-weight:600
+}
+.dav-upload-confirm{
+  box-sizing:border-box;width:min(360px,calc(100% - 32px));max-height:85vh;overflow:auto;overscroll-behavior:contain;
+  margin:auto;padding:20px;border:1px solid var(--ref-line);border-radius:var(--ref-radius);
+  background:var(--ref-surface);color:var(--ref-text);text-align:start;overflow-wrap:anywhere
+}
+.dav-upload-confirm::backdrop{background:rgba(0,0,0,.38)}
+.dav-page .dav-upload-confirm p{font-size:var(--ref-small);color:var(--ref-text)}
+.dav-page .dav-upload-confirm [role=alert]{background:var(--ref-tint);font-weight:600}
+.dav-options .dav-row>svg:last-child{color:var(--ref-muted)}
+.dav-mode{display:flex;align-items:center;gap:10px}
+.dav-mode .dav-row{flex:1}
+.dav-mode [role=switch]{width:44px}
+.dav-mode i{width:39px;border-radius:22px;padding:3px;background:var(--ref-line)}
+.dav-mode i:before{content:'';display:block;width:17px;height:17px;border-radius:50%;background:var(--ref-surface)}
+.dav-mode [aria-checked=true] i{background:var(--ref-accent)}
+.dav-mode [aria-checked=true] i:before{margin-left:auto;background:var(--uta-on-accent,#fff)}
+.dav-options summary{list-style:none}
+.dav-options summary::-webkit-details-marker{display:none}
+.dav-options details[open] summary svg:last-child{transform:rotate(90deg)}
+.dav-options details[open]{padding-bottom:12px}
+.dav-options details[open] p{margin-top:0;padding-block:6px}
+.dav-review ul{padding-inline-start:18px;max-height:145px;overflow:auto}
+.dav-page h2,.dav-fields h3{margin:0;color:var(--ref-text);font-size:var(--ref-heading);font-weight:650}
+.dav-page h2{display:flex;align-items:center;justify-content:space-between}
+.dav-page h2 button{width:44px}
+.dav-page .dav-hint{display:flex;align-items:center;gap:6px;margin:0 0 12px;color:var(--ref-text)}
+.dav-files .dav-row{padding:10px 0;gap:10px}
+.dav-files b{font-size:var(--ref-small);padding:2px 5px;border-radius:5px;white-space:nowrap}
+.dav-page .dav-files button,.dav-files b{color:var(--ref-accent);background-color:var(--ref-tint)}
+.dav-files button{font-size:var(--dav-note);border-radius:20px;padding:0 12px;flex:none}
+.dav-page [role=status],.dav-page [role=alert],.dav-fields [role=alert]{margin:10px 0;background:var(--ref-surface);padding:12px;border-radius:12px;color:var(--ref-text)}
+.dav-page [role=alert],.dav-fields [role=alert]{color:var(--ref-danger,var(--uta-danger,#ab4628))}
+/* 表单标签和输入框为同一列。模式选项不再依赖系统白色下拉框。 */
+.dav-fields .dav-input{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;margin:12px 0 0;color:var(--ref-text);font-size:var(--dav-note)}
+:root.uta-refined .dav-fields .dav-input input{
+  font:inherit;font-size:var(--ref-body);width:100%;min-width:0;padding:9px 12px;min-height:44px;
+  color:var(--ref-text);background:var(--ref-surface);border-radius:var(--ref-radius-sm);border:1px solid var(--ref-line)
+}
+.dav-input input:focus{outline:2px solid var(--ref-accent);outline-offset:1px}
+.dav-input input::placeholder{color:var(--ref-muted)}
+.dav-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;margin-top:12px;border-radius:13px;background:var(--ref-tint)}
+.dav-fields .dav-check{display:flex;align-items:center;justify-content:space-between;margin-top:10px;min-height:36px;font-size:var(--ref-body);gap:8px}
+.dav-fields .dav-check input{width:20px;height:20px;margin:0;accent-color:var(--ref-accent)}
+@media(max-width:360px){
+  .dav-card{padding-inline:12px}
+  .dav-files .dav-row>svg{display:none}
+  .dav-options .dav-row{gap:6px}
+}
+
+/* 预览与保留使用现有主题，窄屏将两个操作分行，避免挤压来源和时间。 */
+.dav-file-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.dav-page .dav-file-actions button[aria-pressed]{background:transparent}
+.dav-page .dav-file-actions button[aria-pressed=true]{font-weight:700;text-decoration:underline}
+@media(max-width:440px){
+  .dav-file-actions{flex-direction:column;align-items:stretch;gap:0}
+}
+
+/* 云朵与页面透明叠加，背景、字体与卡片继续由“我的 → 外观”控制。 */
+.dav-summary{text-align:center}
+.dav-art{display:block;width:min(100%,340px);height:auto;margin:0 auto}
+.dav-summary h1{font-size:calc(23px * var(--ref-font-scale,1));font-weight:750;color:inherit;margin:2px 0 6px;line-height:1.35}
+.dav-summary small{font-size:var(--ref-small);font-weight:500}
+.dav-summary small i{display:inline-block;width:7px;height:7px;border-radius:50%;background:#268373;margin:0 7px 1px 0}
+.dav-summary .dav-primary,.dav-sheet .dav-primary{width:100%;min-height:51px;margin-top:18px}
+.dav-page h2.dav-section-title{margin:24px 3px 10px;font-size:var(--ref-body)}
+.dav-page>.dav-modes,.dav-sheet .dav-modes{margin:0;padding:4px;background:color-mix(in srgb,var(--ref-tint) 72%,transparent)}
+.dav-page .dav-modes button[aria-pressed=true]{background:var(--ref-surface);color:var(--ref-accent);border-radius:11px;box-shadow:0 2px 6px #14285218;font-weight:700}
+.dav-page>.dav-mode,.dav-page>.dav-interval{margin-top:6px;padding-inline:8px}
+.dav-mode i,.dav-interval small{margin-left:auto}
+.dav-mode [role=switch] i{box-sizing:border-box;flex:none;background:var(--ref-muted)}
+.dav-mode [aria-checked=true] i{background:#237c69}
+.dav-mode [role=switch] i:before{background:white}
+.dav-page>.dav-options .dav-row{min-height:58px;font-weight:600}
+.dav-page>.dav-options small{font-size:var(--ref-small)}
+
+/* 弹层使用主题实色，避免墙纸叠加在歌名、进度与操作按钮后方。 */
+.dav-sheet{
+  width:min(100%,610px);max-width:100%;max-height:86vh;max-height:86dvh;overflow:auto;overscroll-behavior:contain;
+  box-sizing:border-box;margin:auto auto 0;padding:0 20px calc(20px + env(safe-area-inset-bottom));
+  background:var(--ref-surface);color:var(--ref-text);border:0;border-radius:24px 24px 0 0;
+  font:var(--ref-body)/1.55 var(--sans);overflow-wrap:anywhere
+}
+.dav-sheet::backdrop{background:rgba(14,29,53,.38)}
+.dav-sheet>header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;background:var(--ref-surface);padding:6px 0}
+.dav-sheet>header h2{margin:0;font-size:var(--ref-heading);color:inherit;font-weight:700}
+.dav-sheet>header button,.dav-preview button{
+  display:flex;justify-content:center;align-items:center;color:var(--ref-accent);background:none;
+  padding:0;border:0;min-height:44px;min-width:44px;font:inherit;cursor:pointer
+}
+.dav-sheet>header button{margin-right:-10px}
+.dav-sheet .dav-card{padding-inline:0;border:none;backdrop-filter:none}
+.dav-sheet .dav-input{margin-top:16px}
+.dav-sheet .dav-input input{width:100%;min-height:46px;background:var(--ref-tint);border:1px solid var(--ref-line);border-radius:12px;padding-inline:14px;color:var(--ref-text);font:inherit}
+.dav-log>div,.dav-change{padding:11px 0;border-bottom:1px solid var(--ref-line)}
+.dav-preview small,.dav-preview p{display:block;color:var(--ref-muted);font-size:var(--ref-small);margin:4px 0 10px}
+.dav-change{display:flex;gap:12px;align-items:center}
+.dav-change i{width:40px;height:40px;display:grid;place-items:center;background:var(--ref-tint);border-radius:11px;color:var(--ref-accent);flex:none}
+.dav-change small{margin:0}
+.dav-change b{flex:none;margin-left:auto;font-size:var(--ref-small);color:var(--ref-accent)}
+.dav-change[data-blocked=true] i{background:#ffe8cd;color:#92450d}
+.dav-change[data-blocked=true] b,.dav-preview [role=alert],.dav-preview .dav-replace{color:var(--ref-danger,var(--uta-danger,#ab4628))}
+.dav-preview .dav-note{background:var(--ref-tint);color:var(--ref-accent);padding:13px;border-radius:12px;margin:16px 0 12px}
+.dav-preview button,.dav-preview summary{width:100%;font-size:var(--ref-small);font-weight:600;min-height:48px}
+.dav-preview summary{cursor:pointer;text-align:center;list-style:none;padding:14px 0;color:var(--ref-accent)}
+.dav-preview details[open]>summary{text-decoration:underline}
+.dav-preview .dav-primary{margin:6px 0;color:var(--uta-on-accent,#fff);background:var(--ref-accent);font-size:var(--ref-body);border-radius:var(--ref-radius-sm);font-weight:700}
+.dav-preview button:disabled{opacity:.5}
+@media(max-height:700px){.dav-art{max-height:120px}.dav-page h2.dav-section-title{margin-top:16px}}
+
+/* 弹窗自动聚焦关闭按钮，键盘焦点收在按钮内部，不遮住圆角。 */
+:root.uta-android-font.uta-refined .dav-sheet>header button:focus-visible{outline:2px solid var(--ref-accent);outline-offset:-5px;border-radius:50%}
+.dav-summary small,.dav-page>.dav-options small,.dav-preview small,.dav-preview p{font-size:calc(13px * var(--ref-font-scale,1))}
+.dav-preview button:not(.dav-primary),.dav-preview summary{font-size:calc(13px * var(--ref-font-scale,1))}
+.dav-summary button.dav-primary,.dav-preview .dav-primary{border-radius:15px}

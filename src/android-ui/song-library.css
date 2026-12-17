@@ -1,0 +1,197 @@
+/* 复用现有字体和明暗主题。标题、分类、搜索排序占三行，滚动后仍能直接换歌单。 */
+:root.uta-android-font.uta-refined .android-main[data-demo-route=library] .library-page,
+:root.uta-android-font.uta-refined .study-song-picker {
+  padding: 0 16px 24px;
+  border: 0;
+}
+:root.uta-android-font.uta-refined .android-library { padding-block: 0 18px }
+.library-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--ref-page);
+  padding-bottom: 6px;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-heading {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+  min-height: 52px;
+}
+:root.uta-android-font.uta-refined .library-topbar h1 {
+  font-size: calc(19px * var(--ref-font-scale, 1));
+  white-space: nowrap;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-heading button,
+:root.uta-android-font.uta-refined .library-topbar .android-library-add-playlist {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--ref-text);
+  background: transparent;
+  border: 0;
+  padding: 0 6px;
+  min-width: 44px;
+  min-height: var(--ref-touch);
+  font-size: var(--ref-body);
+  margin-block: 0;
+}
+:root.uta-refined .library-topbar .demo-library-back { margin-inline-start: -10px }
+:root.uta-refined .library-topbar .library-change-view,
+:root.uta-refined .library-topbar .android-library-add-playlist { margin-inline-end: -9px }
+.library-result-count {
+  font-size: calc(12px * var(--ref-font-scale,1));
+  color: var(--ref-muted);
+  font-variant-numeric: tabular-nums;
+  margin: 2px auto 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 让歌单名称所占宽度优先。小屏用加号新建，保留无障碍名称。 */
+:root.uta-android-font.uta-refined .library-topbar .android-library-tabs-row {
+  margin: 0;
+  gap: 4px;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-tabs {
+  padding: 0;
+  gap: 20px;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-tab {
+  position: relative;
+  background: transparent;
+  color: var(--ref-muted);
+  border: none;
+  border-radius: 0;
+  padding: 0 1px 4px;
+  min-width: 40px;
+  justify-content: center;
+  font-size: var(--ref-body);
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-tab.selected {
+  color: var(--ref-text);
+  font-weight: 700;
+}
+.library-topbar .android-library-tab.selected::after {
+  position: absolute;
+  content: "";
+  bottom: 5px;
+  left: calc(50% - 10px);
+  width: 20px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ref-accent);
+}
+@media (max-width: 520px) {
+  .library-topbar .android-library-add-playlist span { display: none }
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-controls {
+  margin: 3px 0 0;
+  gap: 12px;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-search {
+  border: none;
+  background: var(--ref-surface);
+  color: var(--ref-muted);
+  gap: 8px;
+  border-radius: 24px;
+  min-height: 42px;
+  padding: 0 14px;
+}
+:root.uta-android-font.uta-refined .library-topbar .android-library-search input {
+  flex: 1;
+  padding: 0;
+  min-width: 0;
+  min-height: 42px;
+  font-size: calc(13px * var(--ref-font-scale, 1));
+  color: var(--ref-text);
+}
+.library-topbar input::-webkit-search-cancel-button { display: none }
+.library-topbar input::placeholder { color: var(--ref-muted) }
+.library-topbar .android-library-search button { min-height: 42px; min-width: 40px; margin-right: -10px; color: inherit }
+:root.uta-android-font.uta-refined .library-topbar .android-library-sort-trigger {
+  border: 0;
+  background: transparent;
+  color: var(--ref-text);
+  padding: 0 2px;
+  font-size: calc(13px * var(--ref-font-scale, 1));
+}
+:root.uta-refined .library-topbar .android-library-search:focus-within,
+:root.uta-refined .android-library button:focus-visible { outline: 2px solid var(--ref-accent); outline-offset: -2px }
+
+/* 单曲不再各自托底，右侧为三点菜单保留足够触摸范围。封面不裁剪。 */
+:root.uta-android-font.uta-refined .android-library-songs.list { gap: 0 }
+:root.uta-android-font.uta-refined .android-library .android-library-songs.list .android-library-song {
+  background: transparent !important;
+  border-radius: 0;
+}
+:root.uta-android-font.uta-refined .android-library .android-library-songs.list .android-library-song-main {
+  min-height: var(--ref-song-row);
+  gap: 12px;
+  padding: 9px 0;
+}
+:root.uta-android-font.uta-refined .android-library .android-library-songs.list .android-library-cover {
+  width: 50px;
+  height: 50px;
+  border-radius: 7px;
+  font-size: 18px;
+}
+:root.uta-android-font.uta-refined .android-library .android-library-song-copy strong {
+  font-size: calc(15px * var(--ref-font-scale,1));
+  color: var(--ref-text);
+  line-height: 1.45;
+}
+:root.uta-android-font.uta-refined .android-library .current .android-library-song-copy strong,
+:root.uta-android-font.uta-refined .android-library .android-library-progress.mastered { color: var(--ref-accent) }
+.android-library-song-copy strong svg { vertical-align: -2px; margin-right: 5px }
+.library-track-meta {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 3px;
+  color: var(--ref-muted);
+}
+:root.uta-android-font.uta-refined .android-library .library-track-meta small {
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font-size: calc(12px * var(--ref-font-scale,1));
+}
+.library-track-state {
+  flex: none;
+  font-size: calc(10px * var(--ref-font-scale,1));
+  line-height: 1.3;
+  border: 1px solid var(--ref-line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+:root.uta-android-font.uta-refined .android-library .library-track-meta .android-library-progress {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 0 auto;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.android-library-songs.list .android-library-progress span { display: none }
+:root.uta-refined .android-library .android-library-more { color: var(--ref-muted); margin-inline-end: -10px }
+.android-library-songs.grid .library-track-meta { flex-wrap: wrap; gap: 3px 6px }
+.android-library-songs.grid .library-track-meta small { flex: 1 }
+:root.uta-refined .android-library .grid .library-track-meta .android-library-progress { width: 100% }
+:root.uta-refined .android-library .android-playlist-header { margin: 5px 0 8px; padding: 12px; gap: 10px }
+:root.uta-refined .android-library .android-playlist-header .android-playlist-cover { flex-basis: 58px; width: 58px; height: 58px }
+@media (max-width: 355px) {
+  .library-topbar .android-library-import span { display: none }
+  .library-track-meta { gap: 4px }
+  .android-library-songs.list .android-library-progress svg { display: none }
+}
+@media (max-height: 500px) {
+  /* 横屏和软键盘缩短视口时让操作区随列表滚走。 */
+  .library-topbar { position: static }
+}

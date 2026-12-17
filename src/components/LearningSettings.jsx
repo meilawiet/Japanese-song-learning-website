@@ -5,7 +5,9 @@ import {JAPANESE_LEVELS} from '../lib/japaneseLevel.js'
 import {readLocalProfile,saveLocalProfile} from '../lib/localProfile.js'
 import {anki,readAnkiDeck,retryAnkiDeckRead,saveAnkiDeck} from '../lib/ankiSettings.js'
 
-export default function LearningSettings({japaneseLevel,teachingMode,onTeachingModeChange,onOpenAnki}){
+// 学习设置可以直接改默认值，无须先打开某首歌。
+import {DefaultReadingSelect} from './ReadingStyleOptions'
+export default function LearningSettings({japaneseLevel,teachingMode,onTeachingModeChange,onOpenAnki,readingStyle,onReadingStyleChange}){
   const [error,setError]=useState('')
   const deck=readAnkiDeck()
   async function changeLevel(level){
@@ -14,6 +16,7 @@ export default function LearningSettings({japaneseLevel,teachingMode,onTeachingM
     catch{setError('无法保存日语水平，请检查本机存储。')}
   }
   return <section className="settings-content">
+    <DefaultReadingSelect settings value={readingStyle} onChange={onReadingStyleChange} />
     <label className="settings-field">日语水平<select value={japaneseLevel} onChange={event=>changeLevel(event.target.value)}>
       {JAPANESE_LEVELS.map(level=><option key={level.id} value={level.id}>{level.label}</option>)}
     </select></label>

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-07",
+  "updatedOn": "2026-12-17",
   "reminderThreshold": 10,
   "policy": {
     "reminderPresentation": "达到10项待发布内容时，发版提醒必须同时逐项展示当前全部verified条目的名称和简要说明；不包含released或cancelled条目。",
@@ -35,30 +35,342 @@
     "branch": "android-dev"
   },
   "currentLocalInstall": {
-    "version": "2.1.3",
-    "versionCode": 34,
-    "sha256": "e526e03d4bd5b1ec1a4c6abaa59fe2354ecb90807e896cef032d120f62ce9873",
+    "version": "2.1.4",
+    "versionCode": 35,
+    "sha256": "cbff0584d204770fc0cd77dd761da9e38436c3176cd369e2ce6083c360d30f3e",
     "published": false,
-    "basedOnCommit": "1f2d43e",
+    "basedOnCommit": "08a893e",
     "branch": "android-dev"
   },
   "reminder": {
     "lastRemindedItemIds": [
-      "FIX-20261118-101",
-      "FEAT-20261118-100",
-      "FIX-20261118-099",
-      "FIX-20261118-098",
-      "FIX-20261118-097",
-      "FIX-20261118-096",
-      "FIX-20261118-095",
-      "FEAT-20261118-094",
-      "FEAT-20261117-093",
-      "FIX-20261116-092"
+      "FEAT-20261216-117",
+      "FIX-20261216-116",
+      "FEAT-20261215-115",
+      "FEAT-20261215-114",
+      "FEAT-20261215-113",
+      "FEAT-20261215-112",
+      "FEAT-20261215-111",
+      "FEAT-20261215-110",
+      "FEAT-20261214-109",
+      "FEAT-20261214-108"
     ],
-    "lastRemindedOn": "2026-11-18",
-    "userDecision": "用户授权发布2.1.4及上传源码，双平台已核验，结转四项；重复歌曲识别留待下次。"
+    "lastRemindedOn": "2026-12-16",
+    "userDecision": "本轮已逐项提醒达到 10 项，尚未决定本批发版与上传。"
   },
   "items": [
+    {
+      "id": "FEAT-20261216-117",
+      "type": "feature",
+      "title": "云同步历史保留与中断恢复",
+      "summary": "按设备查看快照、标记保留、手动或按需自动清理本机已验证快照。上传回读、断网重试、导入前创建恢复点，中断后回滚。",
+      "status": "verified",
+      "startedOn": "2026-12-16",
+      "completedOn": "2026-12-16",
+      "verification": [
+        "安卓前端构建与原生 Java 编译通过，项目回归 415 项通过，最终专项复测 66 项通过，共享四组验证通过。",
+        "隔离浏览器真实 IndexedDB 和模拟传输验证刷新恢复、上传回应丢失、清理开关与损坏回读。安卓正式包真机覆盖、冷启动、备份管理、未保存设置退出、WebDAV 旧版预览取消和空闲强停重启通过。手机浏览器隔离存储 19 项检查通过，传输使用模拟桥。正式应用写入中强停、真实磁盘满、原生恢复密钥槽、真实 WebDAV 上传与条件删除及 Windows 联调待验。"
+      ],
+      "files": [
+        "src/lib/cloudHistory.js",
+        "android/app/src/main/java/com/uta/songlearning/WebDavPlugin.java",
+        "src/lib/webDav.js",
+        "src/lib/cloudSync.js",
+        "src/lib/cloudSyncClient.js",
+        "src/lib/cloudRecovery.js",
+        "android/app/src/main/java/com/uta/songlearning/AiCredentialPlugin.java",
+        "src/lib/cloudSongImport.js",
+        "src/lib/cloudData.js",
+        "src/App.jsx",
+        "src/main.jsx",
+        "src/components/WebDavAutoSync.jsx",
+        "src/components/WebDavPanel.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/cloud.css",
+        "tests/cloudReliability.test.mjs",
+        "tests/androidMine.test.mjs",
+        "tests/cloudLifecycle.browser.js",
+        "src/lib/aiSettings.js",
+        "tests/cloudLifecycle.run.mjs"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261216-cloud-S3"
+    },
+    {
+      "id": "FIX-20261216-116",
+      "type": "fix",
+      "title": "云同步和 WebDAV 设置跟随应用主题",
+      "summary": "云同步沿用自定义背景、透明度和主题。首页直接切换模式，按需查看历史备份和同步记录，底部核对新歌与疑似重复项。单独上传前确认，上传范围在 WebDAV 设置中调整。",
+      "status": "verified",
+      "startedOn": "2026-12-16",
+      "completedOn": "2026-12-16",
+      "verification": [
+        "64 项相关测试通过。安卓真机已验证通用 WebDAV 标题、主题显示、切换同步方式及退出不保存。其他服务商连接、定时与后台行为及 Windows 联调待验。",
+        "2026-12-17 入口调整后，68 项相关测试、安卓前端构建和隔离浏览器模拟通过，覆盖上传前确认、取消、系统返回、重复点击、配置分组保存和退出。新交互尚未真机验证，未连接真实云盘。",
+        "2026-12-17 收藏封面和云同步交互合并打包，已核对 APK 资源、原签名、机主覆盖安装和手机摘要。未启动应用，界面由用户验收。",
+        "2026-12-17 云同步首页改版通过 89 项相关测试、安卓前端构建及隔离浏览器验证。模拟 WebDAV 验证模式即存、上传确认、历史与记录面板。通过外观导入测试壁纸，验证透明度、关闭壁纸、待核对、返回及窄屏。未安装该版，未验证真机、实际服务和 Windows。"
+      ],
+      "files": [
+        "src/main.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/cloud.css",
+        "src/components/WebDavPanel.jsx",
+        "src/lib/appearance.js",
+        "tests/androidMine.test.mjs",
+        "tests/cloudLifecycle.browser.js",
+        "tests/cloudLifecycle.run.mjs",
+        "README.md",
+        "src/App.jsx",
+        "src/android-ui/CloudSheets.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/lib/cloudIdentity.js",
+        "src/lib/cloudSongImport.js",
+        "src/lib/cloudSync.js",
+        "src/lib/cloudSyncClient.js",
+        "tests/cloudMerge.test.mjs",
+        "tests/cloudSync.test.mjs"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261216-cloud-device",
+      "interactionEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/upload-action",
+      "redesignEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/cloud-implementation"
+    },
+    {
+      "id": "FEAT-20261215-115",
+      "type": "feature",
+      "title": "云端同曲识别与学习记录合并",
+      "summary": "云端导歌核对异号同曲，日常同步保持只添加新歌、保留本机学习记录；协议兼容逐句掌握、熟词与歌单的跨端扩展字段，整份覆盖恢复限历史备份单独确认。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "安卓前端构建通过，项目 404 + 10 项测试通过，含 S2 专项 14 项。",
+        "合成快照往返、撤销防旧快照恢复、写入失败回滚及三份共享脚本通过。安卓正式包已通过真实 WebDAV 旧快照只读预览及取消。手机浏览器隔离存储 18 项通过，覆盖合并、重复导入、撤销和失败回滚。真实云端写入与 Windows 联调待验。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/WebDavPanel.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/android-ui/mine.css",
+        "src/lib/cloudIdentity.js",
+        "src/lib/cloudMerge.js",
+        "src/lib/cloudSongImport.js",
+        "src/lib/cloudBackup.js",
+        "src/lib/cloudData.js",
+        "tests/cloudMerge.test.mjs",
+        "tests/cloudSongImport.test.mjs"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-cloud-sync/S2"
+    },
+    {
+      "id": "FEAT-20261215-114",
+      "type": "feature",
+      "title": "云同步入口与前台调度",
+      "summary": "支持立即同步、手动、实时和定时模式。实时模式合并 15 秒内的修改，无新歌快照自动略过，上传期间的新修改排队补传，退出保留待传标记。「我的」云朵显示同步状态，发现新歌或疑似重复仍需先核对。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "安卓前端构建通过。项目测试分批 390 + 10 项通过，含 11 项云同步专项测试。",
+        "共享快照基线和 S1 模拟传输验收通过。已完成机主覆盖安装，签名及 APK 摘要一致，未新增分身。真机功能和真实云盘跨端联调待验。",
+        "2026-12-17 实时队列和云朵角标通过 137 项相关测试、安卓前端构建和隔离浏览器模拟 WebDAV 验证。真实等待 5 秒，首次上传中连续三次修改只补传一次，回读为最新内容；断网、隐藏、返回前台、重新挂载、状态切换和上传时进入页面均通过。未安装本次改动，未实测系统强杀、真实云盘或 Windows。",
+        "2026-12-17 简化同步体验并调整实时防抖为 15 秒：431 项 Node 回归测试、安卓前端构建、Edge 隔离浏览器真实 15 秒等待模拟 WebDAV 及共享 check/s1/s2/s3 四组校验全部通过，已完成小米机主用户 0 覆盖安装与冷启动核验。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/WebDavAutoSync.jsx",
+        "src/components/WebDavPanel.jsx",
+        "src/components/SettingsDialog.jsx",
+        "src/android-ui/AndroidMine.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/android-ui/mine.css",
+        "src/lib/cloudSync.js",
+        "src/lib/cloudSyncClient.js",
+        "src/lib/webDav.js",
+        "tests/cloudSync.test.mjs",
+        "tests/androidMine.test.mjs",
+        "tests/cloudLifecycle.browser.js",
+        "README.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-cloud-sync",
+      "queueEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/sync-queue"
+    },
+    {
+      "id": "FEAT-20261215-113",
+      "type": "feature",
+      "title": "独立播放历史",
+      "summary": "我的页最近入口只展示本机实际播放过的歌曲，按最近播放顺序去重，点击进入歌曲。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "15 项相关测试通过，三星覆盖验证空历史、只打开不记录、播放后入列。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/AndroidMine.jsx",
+        "src/android-ui/mine.css",
+        "src/lib/recentSongs.js",
+        "tests/androidMine.test.mjs"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device"
+    },
+    {
+      "id": "FEAT-20261215-112",
+      "type": "feature",
+      "title": "独立云备份页",
+      "summary": "从我的直接查看 WebDAV 连接状态、本机备份时间和云端记录，支持下载预览、手动上传与自动备份设置。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "387 项 Node 测试及 Android 前端构建通过，浏览器样例数据检查竖屏与横屏，未做真机或实际云盘传输测试。",
+        "三星实测连接、云端列表、下载预览和系统返回，未执行上传或恢复。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/mine.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/androidMine.test.mjs",
+        "README.md",
+        "src/android-ui/CloudPage.jsx",
+        "src/components/WebDavPanel.jsx",
+        "src/lib/webDav.js"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-ui",
+      "deviceEvidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device"
+    },
+    {
+      "id": "FEAT-20261215-111",
+      "type": "feature",
+      "title": "我的主页与歌曲库整合",
+      "summary": "底栏保留学习和我的。我的页内可切换音乐和熟词本，我的收藏自动汇总全部歌曲并支持最近导入歌曲封面或本机自选图，自定义歌单在独立详情页搜索、排序和管理。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "387 项 Node 测试及 Android 前端构建通过，浏览器样例数据检查竖屏与横屏，未做真机或实际云盘传输测试。",
+        "三星机主覆盖和签名核对通过，三个主页共用主题，真机核对自选壁纸、底栏切换、滑动和列表滚动。相关测试 11 项通过。",
+        "2026-12-17 导航调整后，40 项相关测试、本地浏览器模拟安卓点击、安卓构建、签名及机主覆盖安装核对通过。未启动手机应用，界面由用户验收。",
+        "2026-12-17 将新建入口移至音乐歌单列表末尾。41 项相关测试与安卓前端构建通过，本地 Edge 核对入口顺序、封面对齐、创建弹窗和页签切换。此修正未安装、未真机测试。",
+        "2026-12-17 随后重新构建并核对包内列表末尾的新建入口，v2/v3 签名、机主覆盖安装和 APK 摘要核对通过。未启动应用，待用户验收。",
+        "2026-12-17 收藏封面沿用歌单封面编辑器，43 项相关测试和安卓前端构建通过。Edge 隔离环境验证选图预览、保存、重新进入、取消恢复、恢复默认与普通歌单隔离。未覆盖安装或真机验证。",
+        "2026-12-17 收藏封面和云同步交互合并打包，已核对 APK 资源、原签名、机主覆盖安装和手机摘要。未启动应用，界面由用户验收。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/android-ui/mine.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/androidMine.test.mjs",
+        "README.md",
+        "src/android-ui/AndroidMine.jsx",
+        "src/android-ui/AndroidHome.jsx",
+        "src/components/AndroidSongLibrary.jsx",
+        "src/assets/mine-coast.png",
+        "src/lib/appearance.js",
+        "src/main.jsx",
+        "src/components/AndroidHomePager.jsx",
+        "src/components/MasteredWords.jsx",
+        "src/lib/homeSwipe.js",
+        "tests/homeSwipe.test.mjs",
+        "src/lib/songLibrary.js",
+        "tests/songLibrary.test.mjs"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-mine-ui",
+      "deviceEvidenceDirectory": ".tools/conversation-artifacts/20261215-mine-device",
+      "navigationEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine",
+      "collectionCoverEvidenceDirectory": ".tools/conversation-artifacts/20261217-mine/collection-cover"
+    },
+    {
+      "id": "FEAT-20261215-110",
+      "type": "feature",
+      "title": "默认注音方式与单曲独立设置",
+      "summary": "可在学习复习设置或歌曲页更多中选择默认注音。单独指定过注音类型的歌曲保留自己的选择，也可恢复跟随默认。",
+      "status": "verified",
+      "startedOn": "2026-12-15",
+      "completedOn": "2026-12-15",
+      "verification": [
+        "384 项自动测试通过，含四曲继承、显式同值和恢复跟随。安卓构建、验签与三星机主覆盖通过，验证两个入口和单曲覆盖。未实测云端恢复。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/lib/songLanguage.js",
+        "src/components/ReadingStyleOptions.jsx",
+        "src/components/AndroidStudyPlayer.jsx",
+        "src/components/LearningSettings.jsx",
+        "src/components/SettingsDialog.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/songLanguage.test.mjs",
+        "README.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261215-reading-default"
+    },
+    {
+      "id": "FEAT-20261214-109",
+      "type": "feature",
+      "title": "单句和选段循环跟读",
+      "summary": "播放键左侧可设置循环次数和句间停顿，支持自定义 2 至 99 遍及 0 至 60 秒的停顿。整段算一遍，倒计时可停止，本机记住上次的数值。",
+      "status": "verified",
+      "startedOn": "2026-12-14",
+      "completedOn": "2026-12-14",
+      "verification": [
+        "382 项 Node 测试、安卓前端、原生 Release 构建和签名校验通过。三星机主覆盖实测单句循环、自定义输入、越界禁用、偏好恢复及两句选段循环。设备媒体音量为零，核对进度与状态，未听辨音质。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/main.jsx",
+        "src/lib/studyTransport.js",
+        "src/lib/useStudyPlayback.js",
+        "src/lib/studyRepeat.js",
+        "src/components/AndroidStudyPlayer.jsx",
+        "src/components/StudyRepeatPanel.jsx",
+        "src/android-ui/study-repeat.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/studyRepeat.test.mjs",
+        "tests/readingComponents.test.mjs",
+        "README.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review"
+    },
+    {
+      "id": "FEAT-20261214-108",
+      "type": "feature",
+      "title": "歌曲库筛选、排序与本机歌单",
+      "summary": "歌曲库和选歌页提供紧凑列表、网格、学习状态分类及四种排序。可创建多个本机歌单、设置封面，列表直接显示掌握进度和音频状态。最近学习顺序可随云备份保留。",
+      "status": "verified",
+      "startedOn": "2026-12-10",
+      "completedOn": "2026-12-14",
+      "verification": [
+        "382 项 Node 测试及安卓构建通过。三星机主覆盖检查紧凑列表、网格、已掌握、最近学习、自定义歌单及只读选歌页。歌单读写和最近学习备份逻辑有自动测试，本轮未执行真实云端恢复。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/main.jsx",
+        "src/components/AndroidSongLibrary.jsx",
+        "src/lib/songLibrary.js",
+        "src/lib/recentSongs.js",
+        "src/lib/cloudBackup.js",
+        "src/lib/cloudData.js",
+        "src/lib/cloudSongImport.js",
+        "src/lib/webDav.js",
+        "src/components/WebDavPanel.jsx",
+        "src/components/WebDavAutoSync.jsx",
+        "src/android-ui/song-library.css",
+        "src/android-ui/gestures.css",
+        "src/android-ui/regressions.css",
+        "src/android-ui/secondary.css",
+        "src/android-ui/tablet-landscape.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/androidSongLibrary.test.mjs",
+        "tests/songLibrary.test.mjs",
+        "tests/recentSongs.test.mjs",
+        "tests/cloudData.test.mjs",
+        "tests/cloudBackup.test.mjs",
+        "tests/cloudSongImport.test.mjs",
+        "README.md"
+      ],
+      "evidenceDirectory": ".tools/conversation-artifacts/20261214-library-review"
+    },
     {
       "id": "FIX-20261201-107",
       "type": "fix",
@@ -4551,6 +4863,118 @@
     }
   ],
   "localInstallHistory": [
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "41870741c9c259c6ff47309c02fca30b02c207f2b1e8c0ec0dc2845370bd5f64",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "387b19b10483f7618168be5ee1538bb1ed5d920c6a71e070c54276f803d9a4d4",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "ff2841c70bc014e9be22fb810adbd6a6b56e1cb935b6b5aed6a2f2f756212174",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "4408d2030bc07534bbba8736b2a2a3c2900625b7bfa833b8a486177986771611",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "0d32a38e185fd6e17c652b5c4a6318ec6b05cfad7571271fd32522e3a987a3e4",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "73f0b88981eaf0ba47c2e509797ba128a89b0d91b3319c36e0f12f7c0521a1da",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "1976f0f58a684c022b20722eae37e32e8521b0f5fea96af849761831e3f17d09",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "0a143dbfd466906ce519373e4ff6f0342ef31a1c3f00aa0b0ce76197c6b71e35",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "8dd5bda405e6324ad5e15d7e11d7a5f92217d0bc4d2decbe07d429475f008046",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "40afd86d922b5423050e0f7d7f8a635b3fef8495f3f140fb755bf06266681bff",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "f4fc15fbf5872667a0d697f2a18a200e3b306371a1c325959c4daf8b1eb27ba5",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "8c55cab634d517f610e857736cd9a0e5335a0e6d2bcc199e5bba33ee4ef6b8ca",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "c985352abd8c0b7d1b321448cd647acf87439b40f6e6545343002121fd9b060a",
+      "published": false,
+      "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.3",
+      "versionCode": 34,
+      "sha256": "e526e03d4bd5b1ec1a4c6abaa59fe2354ecb90807e896cef032d120f62ce9873",
+      "published": false,
+      "basedOnCommit": "1f2d43e",
+      "branch": "android-dev"
+    },
     {
       "version": "2.0.0",
       "versionCode": 30,

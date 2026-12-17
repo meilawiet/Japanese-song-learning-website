@@ -27,7 +27,12 @@ public class AiCredentialPlugin extends Plugin {
 
     // 密钥保留在 Android Keystore 中；偏好设置只存加密后的 API Key。
     // WebDAV 密码使用独立槽，默认槽仍兼容已保存的 AI Key。
-    private String slot(PluginCall call) { return "webdav".equals(call.getString("slot","")) ? "-webdav" : ""; }
+    // 原来只有 "webdav" 和默认槽；恢复点必须与正常 AI Key 完全隔离。
+    private String slot(PluginCall call) {
+        String name=call.getString("slot","");
+        if("recovery".equals(name))return "-recovery";
+        return "webdav".equals(name) ? "-webdav" : "";
+    }
     private SecretKey getKey(PluginCall call) throws Exception {
         String alias = ALIAS + slot(call);
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
@@ -53,7 +58,9 @@ public class AiCredentialPlugin extends Plugin {
             byte[] encrypted = cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8));
             String encoded = Base64.encodeToString(iv, Base64.NO_WRAP) + ":"
                 + Base64.encodeToString(encrypted, Base64.NO_WRAP);
-            getContext().getSharedPreferences(PREFS + slot(call), Context.MODE_PRIVATE).edit().putString(VALUE, encoded).apply();
+            // 原 .putString(VALUE, encoded).apply() 可能在进程退出时丢失提交结果。
+            if(!getContext().getSharedPreferences(PREFS + slot(call), Context.MODE_PRIVATE).edit().putString(VALUE, encoded).commit())
+                throw new java.io.IOException("无法持久保存密钥。");
             call.resolve();
         } catch (Exception error) {
             call.reject("无法安全保存 AI Key。", error);
@@ -79,7 +86,10 @@ public class AiCredentialPlugin extends Plugin {
 
     @PluginMethod
     public void clear(PluginCall call) {
-        getContext().getSharedPreferences(PREFS + slot(call), Context.MODE_PRIVATE).edit().remove(VALUE).apply();
+        // 原 .remove(VALUE).apply() 不返回写入结果。
+        if(!getContext().getSharedPreferences(PREFS + slot(call), Context.MODE_PRIVATE).edit().remove(VALUE).commit()){
+            call.reject("无法更新本地密钥。");return;
+        }
         call.resolve();
     }
 }

@@ -1,4 +1,10 @@
 /* 横屏额外歌曲仅在平板卡片区显示。 */
+/* 歌单头部在平板横屏保持紧凑，管理按钮靠右且可完整触控。 */
+@media (orientation: landscape) and (min-height: 480px) and (min-width: 760px) {
+  :root.uta-android-font.uta-refined .android-playlist-header{gap:var(--ref-4)}
+  :root.uta-android-font.uta-refined .android-playlist-header>.android-library-manage-playlist{margin-inline-start:auto}
+}
+
 .refined-song.tablet-extra-song {
   display: none;
 }
@@ -170,6 +176,9 @@
     border-radius: 16px;
     padding: 22px;
     background: linear-gradient(120deg, var(--ref-tint), var(--ref-surface));
+  }
+  :root.uta-android-font.uta-refined .android-library-modal {
+    max-width: 620px;
   }
 
   /* 同一份播放器和歌词 DOM 横排，旋转时不会重挂 WebView 或播放器。 */

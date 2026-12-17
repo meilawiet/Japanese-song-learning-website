@@ -1,0 +1,108 @@
+/* 继承用户主题和字号，左侧倍速与跟读共用一列，保持播放键居中。 */
+:root.uta-refined .study-practice-tools {
+  grid-area: 1 / 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+:root.uta-refined .study-practice-tools button {
+  color: var(--ref-accent);
+  font-size: var(--ref-body);
+  min-height: var(--ref-touch);
+  min-width: 44px;
+  padding: 0 2px;
+  border: none;
+  background: transparent;
+}
+:root.uta-refined .study-repeat-trigger {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+}
+:root.uta-refined .study-repeat-trigger[aria-pressed=true] { background: var(--ref-tint) }
+:root.uta-refined .study-repeat-trigger span { font-size: var(--ref-small); line-height: 1.25 }
+:root.uta-refined .study-repeat-trigger:disabled { opacity: .45 }
+:root.uta-refined .study-repeat-status {
+  text-align: center;
+  color: var(--ref-accent);
+  font-size: calc(13px * var(--ref-font-scale, 1));
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+/* 选项面板继续使用更多面板的安全区、滚动范围和遮罩。 */
+:root.uta-refined .study-repeat-panel {
+  color: var(--ref-text);
+  background: var(--ref-surface);
+  max-width: 480px;
+}
+:root.uta-refined .study-repeat-panel .repeat-setting { margin-block: 14px }
+:root.uta-refined .study-repeat-panel .repeat-setting strong { font-size: var(--ref-body) }
+/* 自定义输入与小标题同排，不向下挤占选项；软键盘出现后面板仍可内部滚动。 */
+:root.uta-refined .study-repeat-panel .repeat-setting-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+:root.uta-refined .study-repeat-panel .repeat-setting-label label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ref-body);
+}
+:root.uta-refined .study-repeat-panel .repeat-setting-label input {
+  border: 1px solid var(--ref-line);
+  border-radius: 9px;
+  background: var(--ref-page);
+  color: var(--ref-text);
+  width: 92px;
+  min-height: 42px;
+  text-align: center;
+  font-size: var(--ref-heading);
+}
+:root.uta-refined .study-repeat-panel .repeat-setting-label input:focus { outline: 2px solid var(--ref-accent) }
+:root.uta-android-font.uta-refined .study-repeat-panel .repeat-setting .repeat-custom { font-size: calc(13px * var(--ref-font-scale, 1)) }
+:root.uta-refined .study-repeat-panel .repeat-apply:disabled { opacity: .45 }
+@media (max-height: 625px) {
+  :root.uta-android-font.uta-refined .unified-options-backdrop.repeat-backdrop { padding: 10px }
+  :root.uta-android-font.uta-refined .unified-study-options.study-repeat-panel { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px) }
+}
+:root.uta-refined .study-repeat-panel .repeat-setting > div {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin-block-start: 8px;
+}
+:root.uta-refined .study-repeat-panel .repeat-actions { display: flex; gap: 10px }
+/* 旧写法 :is(.repeat-setting, .repeat-actions) 的内部逗号会被主题生成器拆分，
+   生成的普通按钮规则会压住选中文字色。分开限定两个区域。 */
+:root.uta-android-font.uta-refined .study-repeat-panel .repeat-setting button,
+:root.uta-android-font.uta-refined .study-repeat-panel .repeat-actions button {
+  border: 0;
+  border-radius: var(--ref-radius-sm);
+  padding: 4px 0;
+  min-height: var(--ref-touch);
+  color: var(--ref-text);
+  background: var(--ref-page);
+  font-size: var(--ref-body);
+  flex: 1;
+}
+:root.uta-android-font.uta-refined .study-repeat-panel .repeat-setting button[aria-pressed=true],
+:root.uta-android-font.uta-refined .study-repeat-panel .repeat-actions button.repeat-apply {
+  /* 跟随强调色自动切换反差前景，保留用户主题。 */
+  color: var(--uta-on-accent, #fff) !important;
+  background: var(--ref-accent);
+  font-weight: 600;
+}
+:root.uta-refined .study-repeat-panel p {
+  margin: 14px 0 18px;
+  color: var(--ref-muted);
+  font-size: calc(13px * var(--ref-font-scale, 1));
+  line-height: 1.6;
+}
+@media (max-width: 355px) {
+  :root.uta-android-font.uta-refined .unified-study-player { padding-inline: 10px }
+  :root.uta-android-font.uta-refined .study-practice-tools .study-rate-trigger { min-width: 42px; font-size: 12px }
+}

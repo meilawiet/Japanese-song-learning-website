@@ -126,7 +126,8 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
       {/* 个人资料编辑集中在安卓设置页，主页头像只用于查看。 */}
       {/* 原独立个人资料按钮已移入上方分类栏。 */}
       {/* 安卓新增关于页，其他设置分类保持同一行。 */}
-      {tab === null && isAndroid ? null : tab === 'theme' && isAndroid ? <ThemePanel /> : tab === 'about' && isAndroid ? <AboutPanel updates={updates}/> : tab === 'profile' && isAndroid ? <div className="settings-content"><ProfilePanel editable /></div> : tab === 'learning' && isAndroid ? ankiOpen ? <AnkiSettingsPanel /> : <LearningSettings japaneseLevel={japaneseLevel} teachingMode={teachingMode} onTeachingModeChange={onTeachingModeChange} onOpenAnki={()=>{setAnkiOpen(true);dialogRef.current?.querySelector('.refined-settings-scroll')?.scrollTo({top:0})}}/> : tab === 'reading' && !isAndroid ? <div className="settings-content">
+      {/* 将安卓默认注音透传至学习复习页。 */}
+      {tab === null && isAndroid ? null : tab === 'theme' && isAndroid ? <ThemePanel /> : tab === 'about' && isAndroid ? <AboutPanel updates={updates}/> : tab === 'profile' && isAndroid ? <div className="settings-content"><ProfilePanel editable /></div> : tab === 'learning' && isAndroid ? ankiOpen ? <AnkiSettingsPanel /> : <LearningSettings readingStyle={readingStyle} onReadingStyleChange={onReadingStyleChange} japaneseLevel={japaneseLevel} teachingMode={teachingMode} onTeachingModeChange={onTeachingModeChange} onOpenAnki={()=>{setAnkiOpen(true);dialogRef.current?.querySelector('.refined-settings-scroll')?.scrollTo({top:0})}}/> : tab === 'reading' && !isAndroid ? <div className="settings-content">
         <h3>选择你习惯的注音</h3><p className="settings-description">切换后立即生效，并在当前浏览器保存。歌词原文不会改变。</p>
         <fieldset className="reading-style-options"><legend>注音方式</legend>
           <label><input type="radio" name="reading-style" value="hiragana" checked={readingStyle === 'hiragana'} onChange={() => onReadingStyleChange('hiragana')} /><span><b>平假名</b><small>夢 → ゆめ　·　学校 → がっこう</small></span></label>
@@ -145,7 +146,7 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
         {/* 安卓数据管理只保留完整的本机云备份。 */}
         {/* 原安卓数据页直接展示 WebDavPanel；现在先选择具体分类。 */}
         {/* {isAndroid && <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/>} */}
-        {isAndroid && (dataTab === 'webdav' ? <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/> : dataTab === 'sources' ? <ResourceSourcesPanel/> : <nav className="settings-directory data-directory" aria-label="数据管理分类"><button type="button" onClick={()=>setDataTab('webdav')}><Database size={22}/><span>WebDAV云备份</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('sources')}><Languages size={22}/><span>歌曲与歌词来源</span><ChevronRight size={20}/></button></nav>)}
+        {isAndroid && (dataTab === 'webdav' ? <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/> : dataTab === 'sources' ? <ResourceSourcesPanel/> : <nav className="settings-directory data-directory" aria-label="数据管理分类"><button type="button" onClick={()=>setDataTab('webdav')}><Database size={22}/><span>WebDAV 云同步</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('sources')}><Languages size={22}/><span>歌曲与歌词来源</span><ChevronRight size={20}/></button></nav>)}
         {/* 安卓同样展示备份解析错误，避免下载完成但预览失败时没有任何反馈。 */}
         {isAndroid && dataTab === 'webdav' && backupError && <p className="settings-message error" role="alert">{backupError}</p>}
       </div> : <form className="settings-content" onSubmit={save}>

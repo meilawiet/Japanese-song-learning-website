@@ -23,6 +23,21 @@ export function songReadingStyle(language, preferred = 'hiragana') {
   return ['none','hiragana','romaji','both'].includes(preferred) ? preferred : 'hiragana'
 }
 
+// 仅按注音字段判断是否手动设置。语言、翻译、时间轴等单曲设置不影响继承。
+export function resolveSongReading(language, settings, fallback) {
+  return songReadingStyle(language, settings?.readingStyle ?? fallback)
+}
+
+// 即使和默认值相同也保存手动选择。恢复跟随时只移除这一项，保留同一首歌的其他设置。
+export function withSongReading(settings, id, choice) {
+  const next = { ...settings }
+  const { readingStyle, ...others } = next[id] || {}
+  if (choice != null) next[id] = { ...others, readingStyle: choice }
+  else if (Object.keys(others).length) next[id] = others
+  else delete next[id]
+  return next
+}
+
 // 非日语仅按自然词界排版，不调用日语词典；中文默认整句，词界由用户自行指定。
 export function literalAnnotation(line, language) {
   const parts = language === 'zh' ? [line.text] : line.text.match(/[\p{L}\p{M}\p{N}]+(?:['’ʼ\-‐‑][\p{L}\p{M}\p{N}]+)*|[^\p{L}\p{M}\p{N}]+/gu) || []

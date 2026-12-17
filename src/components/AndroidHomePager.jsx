@@ -1,17 +1,18 @@
 import {useLayoutEffect,useRef,useState} from 'react'
 import {HOME_PAGES,swipeAxis,swipeDestination,swipeOffset} from '../lib/homeSwipe.js'
 
-// 三页保持挂载与独立滚动位置；同一组transform同时移动两页，手指离开后吸附到目标页。
+// 两页保持挂载与独立滚动位置；同一组transform同时移动两页，手指离开后吸附到目标页。
 export default function AndroidHomePager({tab,onSelect,enabled=true,expanded=false,nested=false,children}){
   const root=useRef(null),gesture=useRef(null),latest=useRef({tab,onSelect,enabled}),suppressClick=useRef(0),timer=useRef(null)
   const [offset,setOffset]=useState(0),[dragging,setDragging]=useState(false),[settling,setSettling]=useState(false)
-  const reviewScroll=useRef(0)
+  // const reviewScroll=useRef(0)
   latest.current={tab,onSelect,enabled}
   // 点击底栏与滑动共用路由；外部切页/弹窗/尺寸变化时不沿用上次拖动状态。
   useLayoutEffect(()=>{gesture.current=null;setOffset(0);setDragging(false);setSettling(true);clearTimeout(timer.current);timer.current=setTimeout(()=>setSettling(false),260);return()=>clearTimeout(timer.current)},[tab,enabled])
   useLayoutEffect(()=>{const reset=()=>{gesture.current=null;setOffset(0);setDragging(false);setSettling(false)};window.addEventListener('resize',reset);return()=>window.removeEventListener('resize',reset)},[])
   // 复习内页从顶端展示；返回歌曲首页恢复原位置，避免长列表的scrollTop把详情推出屏幕。
-  useLayoutEffect(()=>{const pane=root.current.querySelector('[data-home-page="review"]');if(nested){reviewScroll.current=pane.scrollTop;pane.scrollTop=0}else pane.scrollTop=reviewScroll.current},[nested])
+  // 两页模式没有独立复习容器，保留原滚动处理供对照。
+//   useLayoutEffect(()=>{const pane=root.current.querySelector('[data-home-page="review"]');if(nested){reviewScroll.current=pane.scrollTop;pane.scrollTop=0}else pane.scrollTop=reviewScroll.current},[nested])
   function start(event){
     if(!latest.current.enabled||settling||!event.isPrimary||event.button!==0||gesture.current)return
     // 编辑框/滑块/可编辑文本自行处理手势；模态窗口出现时不允许拖动后方主页。

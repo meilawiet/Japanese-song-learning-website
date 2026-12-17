@@ -3,7 +3,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 const CONFIG_KEY = 'uta-ai-provider-v1'
 const SECRET_KEY = 'uta-ai-key-v1'
 // Android 持久密钥由系统 Keystore 加密；会话内只保留在内存或 sessionStorage。
-const credentialStore = registerPlugin('UtaAiCredential')
+// 同一原生插件只注册一次，供 WebDAV 和恢复点分槽复用。
+export const credentialStore = registerPlugin('UtaAiCredential')
 let mobileKey = ''
 
 export const DEFAULT_AI_SETTINGS = {

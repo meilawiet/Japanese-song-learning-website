@@ -10,6 +10,9 @@ import SongLanguageSelect from './SongLanguageSelect'
 import useModalScrollLock from '../lib/useModalScrollLock'
 // 并排显示开关和AI主操作，状态与整曲管理仍复用原回调。
 import StudyMoreActions from './StudyMoreActions'
+// 跟读共用倍速旁的空间和原生返回键处理，计时全部交给播放器。
+import { Repeat2, Square } from 'lucide-react'
+import StudyRepeatPanel from './StudyRepeatPanel'
 
 const timeLabel = value => `${String(Math.floor((value || 0) / 60)).padStart(2, '0')}:${String(Math.floor((value || 0) % 60)).padStart(2, '0')}`
 
@@ -23,7 +26,8 @@ export function AndroidStudyHeader({ song, artwork, learned, onChoose, error }) 
 // 原组件参数保留对照：AndroidStudyPlayer({ transport, rate, onRate, readingStyle, onReadingStyle, showTranslation, onTranslation, chat, onReview, ready, total, generating, onGenerate, song, onLanguage, readingOptions = {}, onReadingOptions })
 // 原参数保留，新增整曲解析管理与任务进度。
 // export default function AndroidStudyPlayer({ transport, rate, onRate, onChooseSong, readingStyle, onReadingStyle, showTranslation, onTranslation, chat, onReview, ready, total, generating, onGenerate, song, onLanguage, readingOptions = {}, onReadingOptions }) {
-export default function AndroidStudyPlayer({ transport, rate, onRate, onChooseSong, quickPickerOpen=false, readingStyle, onReadingStyle, showTranslation, onTranslation, chat, onReview, ready, total, generating, onGenerate, onRegenerate, onDeleteAnalyses, hasAnalyses=false, generationProgress, timestampEditing=false, onTimestampEditing, timestampBusy=false, song, onLanguage, readingOptions = {}, onReadingOptions }) {
+// 单曲覆盖和全局默认值独立传递，不能从最终显示值推断用户操作。
+export default function AndroidStudyPlayer({ defaultStyle, onDefaultStyle, transport, rate, onRate, onChooseSong, quickPickerOpen=false, readingStyle, onReadingStyle, showTranslation, onTranslation, chat, onReview, ready, total, generating, onGenerate, onRegenerate, onDeleteAnalyses, hasAnalyses=false, generationProgress, timestampEditing=false, onTimestampEditing, timestampBusy=false, song, onLanguage, readingOptions = {}, onReadingOptions }) {
   const state = useSyncExternalStore(transport.subscribe, transport.getSnapshot, transport.getSnapshot)
   const [panel, setPanel] = useState(null)
   // 页头的更多按钮打开同一业务面板，不另造一套设置。
@@ -49,12 +53,20 @@ export default function AndroidStudyPlayer({ transport, rate, onRate, onChooseSo
   }, [])
   // 原显示：const shownTime = scrub ?? state.time
   const shownTime = state.time
+  const waiting = state.gapLeft != null
+  const repeat = state.repeat
   return <footer className="unified-study-player" ref={root} aria-label="学习播放器">
     {/* 原时间轴提示只区分未就绪/静音；复用此位置显示起点和选段说明，不额外弹窗。 */}
     {/* <p className="study-timeline-note" role="status">{!state.ready ? '歌词缺少完整时间戳，可阅读和编辑，补全后可跟随播放。' : state.silent ? `仅歌词 · ${state.mode === 'continuous' ? '静音跟唱' : '静音计时'}` : '\u00a0'}</p> */}
     {/* 原提示先判断时间轴，保留对照：<p hidden={state.ready&&!state.silent&&state.rangeAnchorId==null&&!state.range} id="study-range-note" className="study-timeline-note" role="status">{!state.ready ? '歌词缺少完整时间戳，可阅读和编辑，补全后可跟随播放。' : state.rangeAnchorId != null ? `已选第 ${song.lines.findIndex(line => line.id === state.rangeAnchorId) + 1} 句，请双击另一句确定范围` : state.range ? `选段播放 · 第 ${state.range.startIndex + 1}～${state.range.endIndex + 1} 句 · 单击播放或暂停，双击退出` : state.silent ? `仅歌词 · ${state.mode === 'continuous' ? '静音跟唱' : '静音计时'}` : '\u00a0'}</p> */}
     {/* 只说明歌词选区与播放状态，能制卡时由选区工具栏显示 Anki 入口。 */}
     <p hidden={state.ready&&!state.silent&&state.rangeAnchorId==null&&!state.range} id="study-range-note" className="study-timeline-note" role="status">{state.rangeAnchorId != null ? `已选第 ${song.lines.findIndex(line => line.id === state.rangeAnchorId) + 1} 句，双击另一句选段` : state.range ? `已选第 ${state.range.startIndex + 1}～${state.range.endIndex + 1} 句${state.ready ? '，单击播放或暂停，双击退出' : '，补全时间戳后可播放'}` : !state.ready ? '歌词缺少完整时间戳，补全后可跟随播放。' : state.silent ? `仅歌词 · ${state.mode === 'continuous' ? '静音跟唱' : '静音计时'}` : '\u00a0'}</p>
+    {/* 单句或整段按同一口径计数，间隔中给出可停止的倒计时。 */}
+    {repeat && state.rangeAnchorId == null && <div className="study-repeat-status" role="status">
+      {waiting ? `跟读时间 · ${state.gapLeft} 秒后播放第 ${state.round + 1} 遍`
+        : state.round ? `第 ${state.round} / ${repeat.count} 遍${state.busy ? ' · 载入中' : state.playing ? '' : ' · 已暂停'}`
+          : `${state.range ? '整段' : '单句'}跟读 · 共 ${repeat.count} 遍 · ${repeat.gap ? '间隔 ' + repeat.gap + ' 秒' : '无停顿'}`}
+    </div>}
     {/* 原拖动预览事件保留对照：
       <input type="range" value={scrub ?? state.time} onPointerDown={() => setScrub(state.time)}
         onChange={event => { const time = Number(event.target.value); setScrub(time); transport.seek(time) }}
@@ -72,9 +84,17 @@ export default function AndroidStudyPlayer({ transport, rate, onRate, onChooseSo
         <button type="button" className="study-mode-trigger" aria-label={state.mode === 'sentence' ? '切换到跟唱练习' : '切换到逐句学习'} onClick={() => transport.setMode(state.mode === 'sentence' ? 'continuous' : 'sentence')}>{state.mode === 'sentence' ? '逐句学习' : '跟唱练习'}</button>
       </div>
       {/* 原 disabled={!state.ready}；尚待选终点时保持暂停，完成后继续复用原播放按钮。 */}
-      <button className="study-central-play" type="button" aria-label={state.busy ? '取消载入' : state.playing ? '暂停播放' : '开始播放'} disabled={!state.ready || state.rangeAnchorId != null} onClick={transport.toggle}>{state.busy ? <LoaderCircle size={24} className="spin" /> : state.playing ? <Pause size={24} fill="currentColor" /> : <Play size={25} fill="currentColor" />}</button>
+      {/* 原播放键只区分载入、播放和暂停。停顿时同一个位置用于停止本轮。 */}
+      <button className="study-central-play" type="button" aria-label={waiting ? '停止本轮跟读' : state.busy ? '取消载入' : state.playing ? '暂停播放' : '开始播放'} disabled={!state.ready || state.rangeAnchorId != null} onClick={transport.toggle}>{waiting ? <Square size={20} fill="currentColor" /> : state.busy ? <LoaderCircle size={24} className="spin" /> : state.playing ? <Pause size={24} fill="currentColor" /> : <Play size={25} fill="currentColor" />}</button>
       <div className="study-player-right">
-        <button type="button" className="study-rate-trigger" aria-label="选择播放倍速" aria-expanded={panel === 'rate'} onClick={() => setPanel(panel === 'rate' ? null : 'rate')}>{rate}×</button>
+        {/* 原倍速按钮单独占左侧，保留原操作并与跟读平分该列。 */}
+        <div className="study-practice-tools">
+          <button type="button" className="study-rate-trigger" aria-label="选择播放倍速" aria-expanded={panel === 'rate'} onClick={() => setPanel(panel === 'rate' ? null : 'rate')}>{rate}×</button>
+          {!timestampEditing && <button type="button" className="study-repeat-trigger" aria-label="循环跟读" aria-pressed={Boolean(repeat)} aria-haspopup="dialog" aria-expanded={panel === 'repeat'} disabled={!state.ready || state.rangeAnchorId != null}
+            onClick={() => { transport.pause(); setPanel('repeat') }}>
+            <Repeat2 size={20} /><span>{repeat ? repeat.count + '遍' : '跟读'}</span>
+          </button>}
+        </div>
         {/* 右侧两个入口共用一列，播放键保持居中。 */}
         <div className="study-player-actions">
           <button type="button" className="study-song-trigger" aria-label={quickPickerOpen?'关闭快捷选歌':'快捷选歌'} aria-haspopup="dialog" aria-expanded={quickPickerOpen} onClick={onChooseSong}>
@@ -86,8 +106,10 @@ export default function AndroidStudyPlayer({ transport, rate, onRate, onChooseSo
       </div>
     </div>
     {/* 原模式选单保留对照：{panel === 'mode' ? <div className="study-mode-options">{[['sentence', '逐句学习', '播放选中句，句末停下'], ['continuous', '连续跟唱', '按时间轴连续播放后续歌词']].map(([value, label, note]) => <button type="button" key={value} aria-pressed={state.mode === value} onClick={() => { transport.setMode(value); setPanel(null) }}><strong>{label}</strong><small>{note}</small></button>)}</div> */}
+    {panel === 'repeat' && <StudyRepeatPanel transport={transport} onClose={() => setPanel(null)} />}
     {/* 原更多面板整曲解析只有生成按钮；下面保留源码对照。 */}
-    {panel && <div className="study-options-backdrop unified-options-backdrop" onClick={() => setPanel(null)}><section className="study-options unified-study-options" role="dialog" aria-modal="true" aria-label={panel === 'more' ? '更多学习选项' : '选择播放倍速'} onClick={event => event.stopPropagation()}><header><h2>{panel === 'more' ? '更多' : '播放倍速'}</h2><button type="button" aria-label="关闭学习选项" onClick={() => setPanel(null)}><X size={22} /></button></header>{panel === 'rate' ? <div className="study-rate-options">{[1, 0.75, 0.5, 0.25].map(value => <button key={value} type="button" aria-pressed={rate === value} onClick={() => { onRate(value); setPanel(null) }}>{value}×</button>)}</div> : <>{/* 语言修改入口按要求放在更多中；切换不会删除已有人工标注。 */}<SongLanguageSelect language={song.language} lines={song.lines} onChange={onLanguage}/><ReadingStyleOptions language={song.language} readingStyle={readingStyle} onReadingStyle={onReadingStyle} includeNone />{song.language==='ja'&&<RomajiPositionOptions position={readingOptions.romajiPosition} onChange={romajiPosition=>onReadingOptions({romajiPosition})}/>}{song.language!=='ja'&&song.language!=='zh'&&readingStyle==='romaji'&&<>{[['showSourceReadings','显示来源标注'],['showManualReadings','显示人工标注']].map(([key,label])=><label className="study-translation-toggle" key={key}><span>{label}</span><input type="checkbox" checked={readingOptions[key]!==false} onChange={event=>onReadingOptions({[key]:event.target.checked})}/></label>)}</>}{/* 原纵向开关和AI布局见文件末尾注释；复核说明按要求移除。 */}<StudyMoreActions language={song.language} showTranslation={showTranslation} onTranslation={onTranslation} timestampEditing={timestampEditing} timestampBusy={timestampBusy} onTimestampEditing={onTimestampEditing?value=>{onTimestampEditing(value);setPanel(null)}:undefined} onReview={()=>{setPanel(null);onReview()}} generating={generating} ready={ready} total={total} generationProgress={generationProgress} onGenerate={onGenerate} onRegenerate={onRegenerate} onDeleteAnalyses={onDeleteAnalyses} hasAnalyses={hasAnalyses}/></>}</section></div>}
+    {/* 原条件 panel，仅倍速和更多共用下面的内容。 */}
+    {(panel === 'rate' || panel === 'more') && <div className="study-options-backdrop unified-options-backdrop" onClick={() => setPanel(null)}><section className="study-options unified-study-options" role="dialog" aria-modal="true" aria-label={panel === 'more' ? '更多学习选项' : '选择播放倍速'} onClick={event => event.stopPropagation()}><header><h2>{panel === 'more' ? '更多' : '播放倍速'}</h2><button type="button" aria-label="关闭学习选项" onClick={() => setPanel(null)}><X size={22} /></button></header>{panel === 'rate' ? <div className="study-rate-options">{[1, 0.75, 0.5, 0.25].map(value => <button key={value} type="button" aria-pressed={rate === value} onClick={() => { onRate(value); setPanel(null) }}>{value}×</button>)}</div> : <>{/* 语言修改入口按要求放在更多中；切换不会删除已有人工标注。 */}<SongLanguageSelect language={song.language} lines={song.lines} onChange={onLanguage}/><ReadingStyleOptions override={readingOptions.readingStyle} defaultStyle={defaultStyle} onDefaultStyle={onDefaultStyle} language={song.language} readingStyle={readingStyle} onReadingStyle={onReadingStyle} includeNone />{song.language==='ja'&&<RomajiPositionOptions position={readingOptions.romajiPosition} onChange={romajiPosition=>onReadingOptions({romajiPosition})}/>}{song.language!=='ja'&&song.language!=='zh'&&readingStyle==='romaji'&&<>{[['showSourceReadings','显示来源标注'],['showManualReadings','显示人工标注']].map(([key,label])=><label className="study-translation-toggle" key={key}><span>{label}</span><input type="checkbox" checked={readingOptions[key]!==false} onChange={event=>onReadingOptions({[key]:event.target.checked})}/></label>)}</>}{/* 原纵向开关和AI布局见文件末尾注释；复核说明按要求移除。 */}<StudyMoreActions language={song.language} showTranslation={showTranslation} onTranslation={onTranslation} timestampEditing={timestampEditing} timestampBusy={timestampBusy} onTimestampEditing={onTimestampEditing?value=>{onTimestampEditing(value);setPanel(null)}:undefined} onReview={()=>{setPanel(null);onReview()}} generating={generating} ready={ready} total={total} generationProgress={generationProgress} onGenerate={onGenerate} onRegenerate={onRegenerate} onDeleteAnalyses={onDeleteAnalyses} hasAnalyses={hasAnalyses}/></>}</section></div>}
   </footer>
 }
 

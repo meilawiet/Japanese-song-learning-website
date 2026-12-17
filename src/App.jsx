@@ -1,3 +1,4 @@
+import {captureMerge} from './lib/cloudMerge.js'
 // 安卓2.0界面整合，旧实现注释对照见android-ui/legacy。
 import {useDemoStudyViewport,centerDemoLyric,studySelector} from './android-ui/studyViewport.js'
 import {DemoImportChoices,DemoDialogHeading} from './android-ui/ImportChoices.jsx'
@@ -22,7 +23,8 @@ import DeleteSongDialog from './components/DeleteSongDialog'
 import AndroidSingAlong from './components/AndroidSingAlong'
 import AndroidLessonHeader, { FloatingPlaybackSpeed } from './components/AndroidLessonHeader'
 // 合并学习页保留旧组件，新增统一播放器与共享静音时间轴。
-import { songLanguage, songReadingStyle, annotationForLanguage } from './lib/songLanguage.js'
+// 原 songReadingStyle 的语种限制由 resolveSongReading 统一调用。
+import { songLanguage, resolveSongReading, withSongReading, annotationForLanguage } from './lib/songLanguage.js'
 import SongLanguageSelect from './components/SongLanguageSelect'
 // 原播放器保留真实逻辑，仅将紧凑页头从体验层导入。
 import AndroidStudyPlayer from './components/AndroidStudyPlayer'
@@ -66,7 +68,8 @@ import {readLocalProfile,readJapaneseLevel,saveLocalProfile} from './lib/localPr
 import {version as bundledVersion} from '../package.json'
 import {currentSentenceEntry,visibleSentenceEntry,sentenceEntry,removeSentenceEntries,SentenceTaskGate,sentenceSongFingerprint,earlierSentenceExpressions,sentenceLyricContext} from './lib/sentenceAnalysis'
 import {collectAnkiEntries} from './lib/ankiCard'
-import {readRecentSongIds,rememberRecentSong,saveRecentSongIds} from './lib/recentSongs'
+import {RECENT_SONGS_KEY,normalizeRecentSongIdsForCloud,readRecentSongIds,rememberRecentSong,removeRecentSong,saveRecentSongIds} from './lib/recentSongs'
+import {createPlaylist,deletePlaylist,normalizeSongSearch,pruneDeletedSongFromPlaylists,readPlaylistsState,savePlaylists,setSongPlaylists,updatePlaylistDetails} from './lib/songLibrary'
 import { applyAppearance, readAppearance, restoreBackgroundAppearance } from './lib/appearance'
 import {startAndroidThemeEnvironment} from './lib/androidThemeEnvironment.js'
 import { restoreRemoteFont } from './lib/remoteFonts'
@@ -95,10 +98,16 @@ import PasteLyrics from './components/PasteLyrics'
 import { displayReading, lineReading as getLineReading, normalizeReadingStyle } from './lib/readingDisplay'
 import { inspectCloudBackup } from './lib/cloudBackup'
 // WebDAV 新目录保存完整非音频资料，原始音频附件独立复用。
-import { collectCloudExtras,restoreCloudData } from './lib/cloudData'
+// 安卓写入先保存崩溃恢复点，预览仍为只读。
+import { collectCloudExtras,restoreCloudData,restoreWithRecovery } from './lib/cloudData'
 import { markCloudDirty,loadWebDavSettings,validateWebDav,webDavDownload,withWebDavLock } from './lib/webDav'
 // 旧整曲下载装配：import {readCloudSongAsset} from './lib/cloudSongBackup'
 import {readCloudAudioAsset} from './lib/cloudSongBackup'
+import {readPlayedIds,updatePlayedIds} from './lib/recentSongs'
+import AndroidMine, {PlayHistory, MinePlaylist} from './android-ui/AndroidMine'
+import {CloudReview} from './android-ui/CloudSheets'
+import WebDavPanel from './components/WebDavPanel'
+import {acceptSnapshot} from './lib/cloudSync.js'
 import WebDavAutoSync from './components/WebDavAutoSync'
 import {useAppUpdates,AppUpdatePrompt} from './components/AppUpdates'
 
@@ -122,10 +131,6 @@ const IS_ANDROID_APP = Capacitor.isNativePlatform()
 
 function loadLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback }
-}
-
-function normalizeSongSearch(value) {
-  return String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, '')
 }
 
 async function findArtworkWithRetry(title, artist) {
@@ -250,6 +255,7 @@ export default function App() {
   const [activeSongId, setActiveSongId] = useState(initialSong().id)
   // 旧网页入口：useState('lesson')；安卓改为从三栏首页的“学习”页启动。
   const [activePage, setActivePage] = useState(IS_ANDROID_APP ? 'mobile-learn' : 'lesson')
+  // 云备份和原 library、help 一样使用独立页头。
   const [mobileTab, setMobileTab] = useState('learn')
   // 安卓页面原先只切换组件状态，系统返回键因此直接退出；现在记录实际访问顺序。
   const androidRouteRef = useRef({ page: IS_ANDROID_APP ? 'mobile-learn' : 'lesson', tab: 'learn' })
@@ -306,6 +312,7 @@ export default function App() {
   // 注音显示偏好在确定当前歌曲语言后计算。
   const [localSongs, setLocalSongs] = useState([])
   const [localSongsReady, setLocalSongsReady] = useState(false)
+  const [localSongsLoadFailed, setLocalSongsLoadFailed] = useState(false)
   const [localAudioUrls, setLocalAudioUrls] = useState({})
   // 复核弹窗持有当前歌曲快照，采用时校验来源和人工读音是否变化。
   const [lyricAiReviewSong,setLyricAiReviewSong]=useState(null)
@@ -373,6 +380,19 @@ export default function App() {
   const [recentLearnId, setRecentLearnId] = useState(() => localStorage.getItem(RECENT_LEARN_KEY) || '')
   const [recentSingId, setRecentSingId] = useState(() => localStorage.getItem(RECENT_SING_KEY) || '')
   const [recentSongIds, setRecentSongIds] = useState(() => IS_ANDROID_APP ? readRecentSongIds(localStorage, recentLearnId) : [])
+  const recentSongIdsRef = useRef(recentSongIds)
+  recentSongIdsRef.current = recentSongIds
+  const restoringRef = useRef(false)
+  const deletedSongIdsRef = useRef(new Set())
+  const recentCloudSyncedRef = useRef(false)
+  const initialPlaylistsState = useRef(null)
+  if (initialPlaylistsState.current === null) {
+    initialPlaylistsState.current = IS_ANDROID_APP ? readPlaylistsState(localStorage) : { playlists: [], corrupted: false }
+  }
+  const [playlists, setPlaylists] = useState(() => initialPlaylistsState.current.playlists)
+  const playlistsCorruptedRef = useRef(initialPlaylistsState.current.corrupted)
+  const playlistsRef = useRef(playlists)
+  playlistsRef.current = playlists
   const [editingArtworkChoice, setEditingArtworkChoice] = useState(null)
   const [artworkEditBusy, setArtworkEditBusy] = useState(false)
   const [artworkEditSaving, setArtworkEditSaving] = useState(false)
@@ -407,6 +427,8 @@ export default function App() {
       saveMasteredWords(localStorage,next)
       masteredWordsRef.current=next
       setMasteredWords(next)
+      // 熟词保存后同步记录待上传，避免快速退出时来不及等下一次渲染。
+      if(IS_ANDROID_APP)markCloudDirty()
       setToast(message)
     }catch{setToast('无法保存完全掌握的单词，请检查本机存储。')}
   }
@@ -476,16 +498,16 @@ export default function App() {
     // 收藏入口已统一为双击选区，原歌词编辑/系统返回优先顺序保留。
     // 原长按收藏弹窗返回处理：if(reviewCollection){setReviewCollection(null);return}
     if(cloudSongRequest){if(!cloudSongBusy)setCloudSongRequest(null);return}
-    // 封面选歌作为当前练习页的弹层，系统返回只关闭选歌页。
+    // 封面选歌作为当前练习页的弹层，内部浮层（如排序选单）先响应系统返回，再关闭选歌页。
     if (lyricAiReviewSong) { setLyricAiReviewSong(null); return }
-    if (songPickerOpen) { setSongPickerOpen(false); return }
     // 歌词长按菜单与编辑窗口先关闭，再返回所属页面。
     if (editingLyric) { if (!lyricEditSaving) setEditingLyric(null); return }
     if (lyricEditMenu) { setLyricEditMenu(null); return }
-    // 子组件中的歌曲操作菜单先消失，再处理上层弹窗和页面。
+    // 子组件中的歌曲操作菜单与歌单/排序弹窗先消失，再处理上层选歌弹层和页面。
     const menuBack = new Event('uta:navigate-back', { cancelable: true })
     window.dispatchEvent(menuBack)
     if (menuBack.defaultPrevented) { androidExitAttemptRef.current = 0; return }
+    if (songPickerOpen) { setSongPickerOpen(false); return }
     // 更多先关闭；再次返回只退出调试，已经即时保存的时间继续保留。
     if (timestampSession) { if (!timestampBusy) setTimestampEditing(false); return }
     // 弹窗关闭也算一次正常返回，不能沿用主页面之前的退出倒计时。
@@ -549,6 +571,8 @@ export default function App() {
   // 网络返回时核对最新原文，而不是沿用请求发起时的闭包。
   const sentenceSongsRef=useRef(allSongs)
   sentenceSongsRef.current=allSongs
+  const activeSongIdRef=useRef(activeSongId)
+  activeSongIdRef.current=activeSongId
   const { learnedBySong, reviewItems, favoriteSongIds, corrections, lyricSnapshots, lyricEditsBySong, songSettings = {} } = learning.progress
   const { annotations: annotationsBySong, aiReviews, sentenceExplanations: sentenceExplanationsBySong } = learning
   function updateLearningMap(key, update, inProgress = false) {
@@ -572,8 +596,66 @@ export default function App() {
     return allSongs.filter((song) => normalizeSongSearch(`${song.title}${song.artist}`).includes(query))
   }, [allSongs, librarySearch])
   // 旧实现直接展示全部歌曲；安卓歌曲库按需求隐藏内置原创示例，学习数据仍保留。
-  const androidLibrarySongs = useMemo(() => visibleLibrarySongs.filter((song) => !song.isDemo), [visibleLibrarySongs])
-  const androidLibraryTotal = useMemo(() => allSongs.filter((song) => !song.isDemo).length, [allSongs])
+  const androidAllSongs = useMemo(() => allSongs.filter((song) => !song.isDemo), [allSongs])
+  const androidLibraryTotal = androidAllSongs.length
+  const androidValidSongIds = useMemo(() => new Set(androidAllSongs.map((song) => song.id)), [androidAllSongs])
+  function commitPlaylists(next, message = '') {
+    if (playlistsCorruptedRef.current) {
+      try {
+        const brokenRaw = localStorage.getItem('uta-song-playlists-v1')
+        if (brokenRaw != null) localStorage.setItem('uta-song-playlists-corrupt-backup', brokenRaw)
+      } catch { /* 备份异常不阻塞新歌单保存。 */ }
+      playlistsCorruptedRef.current = false
+    }
+    if (!savePlaylists(localStorage, next)) {
+      setToast('无法保存歌单，请检查本机存储后重试。')
+      return false
+    }
+    playlistsRef.current = next
+    setPlaylists(next)
+    if (message) setToast(message)
+    return true
+  }
+  // 原签名不含封面；封面与歌曲一起保存，失败时不改变原歌单。
+  function handleCreatePlaylist(name, songIds = [], customCoverUrl = '') {
+    if (!localSongsReady || localSongsLoadFailed) return { ok: false, error: '歌曲库尚未加载完成，请稍后再试。' }
+    // 原 options 仅包含 validSongIds。
+    const created = createPlaylist(playlistsRef.current, name, songIds, { validSongIds: androidValidSongIds, customCoverUrl })
+    if (!created.ok) return created
+    if (!commitPlaylists(created.playlists, `已创建歌单「${created.playlist.name}」`)) {
+      return { ok: false, error: '无法保存歌单，请检查本机存储后重试。' }
+    }
+    return created
+  }
+  function handleDeletePlaylist(playlistId) {
+    const target = playlistsRef.current.find(item => item.id === playlistId)
+    if (!target) return { ok: false, error: '歌单不存在。' }
+    const next = deletePlaylist(playlistsRef.current, playlistId)
+    if (!commitPlaylists(next, `已删除歌单「${target.name}」`)) {
+      return { ok: false, error: '无法保存歌单，请检查本机存储后重试。' }
+    }
+    return { ok: true }
+  }
+  function handleUpdateSongPlaylists(songId, targetPlaylistIds) {
+    if (!localSongsReady || localSongsLoadFailed) return { ok: false, error: '歌曲库尚未加载完成，请稍后再试。' }
+    const next = setSongPlaylists(playlistsRef.current, songId, targetPlaylistIds, androidValidSongIds)
+    if (!commitPlaylists(next, '已更新歌单归属')) {
+      return { ok: false, error: '无法保存歌单，请检查本机存储后重试。' }
+    }
+    return { ok: true }
+  }
+  // 原签名不含封面；省略参数时保留，空串表示恢复默认。
+  function handleUpdatePlaylistSongs(playlistId, name, targetSongIds, customCoverUrl) {
+    if (!localSongsReady || localSongsLoadFailed) return { ok: false, error: '歌曲库尚未加载完成，请稍后再试。' }
+    // 原调用只更新名称与歌曲。
+    const updated = updatePlaylistDetails(playlistsRef.current, playlistId, name, targetSongIds, androidValidSongIds,
+      customCoverUrl === undefined ? {} : { customCoverUrl })
+    if (!updated.ok) return updated
+    if (!commitPlaylists(updated.playlists, '已保存歌单修改')) {
+      return { ok: false, error: '无法保存歌单，请检查本机存储后重试。' }
+    }
+    return updated
+  }
   const reviewQueue = useMemo(() => reviewItems.flatMap((item) => {
     const song = allSongs.find((candidate) => candidate.id === item.songId)
     const line = song?.lines.find((candidate) => candidate.id === item.lineId)
@@ -593,14 +675,19 @@ export default function App() {
   // 每首歌保存语言和显示偏好，随学习进度备份；原有全局偏好作为日语歌曲默认值。
   const activeLanguage = songLanguage(activeSong)
   const activeSongSettings = songSettings[activeSong.id] || {}
-  const readingStyle = songReadingStyle(activeLanguage, activeSongSettings.readingStyle ?? defaultReadingStyle)
+  // 原 songReadingStyle(activeLanguage, activeSongSettings.readingStyle ?? defaultReadingStyle)
+  const readingStyle = resolveSongReading(activeLanguage, activeSongSettings, defaultReadingStyle)
   const showStudyTranslation = activeSongSettings.showTranslation ?? defaultStudyTranslation
   const readingLabel = activeLanguage !== 'ja' ? '自定义注音' : readingStyle === 'both' ? '假名＋罗马音' : readingStyle === 'romaji' ? '罗马音' : '平假名'
   const readingLang = activeLanguage !== 'ja' ? undefined : readingStyle === 'romaji' ? 'ja-Latn' : 'ja'
   function updateSongSettings(patch) {
     updateLearningMap('songSettings', previous => ({...previous,[activeSong.id]:{...previous?.[activeSong.id],...patch}}),true)
   }
-  function setReadingStyle(style) { if (IS_ANDROID_APP) updateSongSettings({readingStyle:style}); else setDefaultReadingStyle(style) }
+  // 原安卓 updateSongSettings({readingStyle:style}) 无法清除单曲偏好。
+  function setReadingStyle(style) {
+    if (IS_ANDROID_APP) updateLearningMap('songSettings', previous => withSongReading(previous, activeSong.id, style), true)
+    else setDefaultReadingStyle(style)
+  }
   function setShowStudyTranslation(value) { updateSongSettings({showTranslation:value}) }
   function changeSongLanguage(language) { stopLinePlayback(); setSentenceExplanationOpen(null); updateSongSettings({language}) }
   function artworkForSong(song) {
@@ -623,10 +710,18 @@ export default function App() {
       localStorage.setItem(RECENT_SING_KEY, activeSong.id)
     }
   }, [activePage, activeSong.id, activeSongId, mobileTab])
-  // 最近歌曲列表只用于这台设备的学习首页。
+  // 最近歌曲列表先落盘到 localStorage，仅在落盘成功且非恢复屏障期才标记云端脏状态。
   useEffect(() => {
-    if (IS_ANDROID_APP) saveRecentSongIds(localStorage, recentSongIds)
-  }, [recentSongIds])
+    if (!IS_ANDROID_APP || restoringRef.current) return
+    const saved = saveRecentSongIds(localStorage, recentSongIds)
+    if (!recentCloudSyncedRef.current) {
+      recentCloudSyncedRef.current = true
+      return
+    }
+    if (saved && localSongsReady) {
+      try { markCloudDirty() } catch { /* 本机存储异常时不影响继续学习。 */ }
+    }
+  }, [recentSongIds, recentLearnId, recentSingId])
   const audioUrl = activeSong.isLocal
     ? localAudioUrls[activeSong.id] || ''
     : activeSong.audioFile
@@ -654,6 +749,8 @@ export default function App() {
 
   function setTimestampEditing(enabled) {
     if (timestampBusy) return
+    // 调试时间轴只试听一次，避免按调整前的起止点继续循环。
+    if (enabled && study.transport.state.repeat) study.transport.setRepeat(null)
     stopLinePlayback();cancelLyricPress();lyricTapRef.current?.cancel();study.transport.clearRange()
     setSentenceExplanationOpen(null);setLyricEditMenu(null);setTimestampError('')
     // 关闭只是退出模式；每次成功的调整已保存，不回退时间。
@@ -821,14 +918,25 @@ export default function App() {
     : undefined
   const readySentenceCount = activeSong.lines.filter((line) => hasCachedSentenceExplanation(currentSentenceCache, line, activeLanguage)).length
 
+  const latestBackupStateRef = useRef(null)
+  latestBackupStateRef.current = {
+    progress: { learnedBySong, reviewItems, favoriteSongIds, corrections, meaningOverrides, playbackRate, lyricSnapshots, readingStyle: defaultReadingStyle, lyricEditsBySong, songSettings },
+    annotations: annotationsBySong,
+    aiReviews,
+    sentenceExplanations: sentenceExplanationsBySong,
+    artworkOverrides,
+    recentSongIds,
+  }
+
   useEffect(() => {
+    if (restoringRef.current) return
     // 人工单句歌词随学习进度保存。
     localStorage.setItem(PROGRESS_KEY, JSON.stringify({ learnedBySong, reviewItems, favoriteSongIds, corrections, meaningOverrides, playbackRate, lyricSnapshots, readingStyle:defaultReadingStyle, lyricEditsBySong, songSettings }))
   }, [learnedBySong, reviewItems, favoriteSongIds, corrections, meaningOverrides, playbackRate, lyricSnapshots, defaultReadingStyle, lyricEditsBySong, songSettings])
 
-  useEffect(() => { localStorage.setItem(ANNOTATION_KEY, JSON.stringify(annotationsBySong)) }, [annotationsBySong])
-  useEffect(() => { localStorage.setItem(AI_REVIEW_KEY, JSON.stringify(aiReviews)) }, [aiReviews])
-  useEffect(() => { localStorage.setItem(SENTENCE_EXPLANATION_KEY, JSON.stringify(sentenceExplanationsBySong)) }, [sentenceExplanationsBySong])
+  useEffect(() => { if (!restoringRef.current) localStorage.setItem(ANNOTATION_KEY, JSON.stringify(annotationsBySong)) }, [annotationsBySong])
+  useEffect(() => { if (!restoringRef.current) localStorage.setItem(AI_REVIEW_KEY, JSON.stringify(aiReviews)) }, [aiReviews])
+  useEffect(() => { if (!restoringRef.current) localStorage.setItem(SENTENCE_EXPLANATION_KEY, JSON.stringify(sentenceExplanationsBySong)) }, [sentenceExplanationsBySong])
   useEffect(() => {
     let disposed = false
     loadLocalSongs()
@@ -843,9 +951,10 @@ export default function App() {
         localAudioUrlRef.current = nextUrls
         setLocalAudioUrls(nextUrls)
         setLocalSongs(records.map(({ audioBlob, ...song }) => song))
+        setLocalSongsLoadFailed(false)
         setLocalSongsReady(true)
       })
-      .catch(() => { setLocalSongsReady(true); /* 本地歌曲读取失败时仍可显示其他页面。 */ })
+      .catch(() => { setLocalSongsLoadFailed(true); setLocalSongsReady(true); /* 本地歌曲读取失败时仍可显示其他页面，但禁止误裁歌单。 */ })
     return () => { disposed = true }
   }, [])
   useEffect(() => {
@@ -1253,7 +1362,24 @@ export default function App() {
     window.requestAnimationFrame(() => document.getElementById('review-queue')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
-  function showLibraryPage({ focusSearch = false } = {}) {
+  // 原 function showLibraryPage({ focusSearch = false } = {})，普通入口仍默认全部。
+  // null 代表覆盖全部歌曲的虚拟收藏。独立路由让系统返回先退回歌单，再回到我的。
+  const [minePlaylistId,setMinePlaylistId]=useState(null)
+  const [mineSearch,setMineSearch]=useState('')
+  function openMinePlaylist(id){
+    setMinePlaylistId(id)
+    setMineSearch('')
+    navigateAndroid('mine-playlist','mine')
+  }
+  // 删除当前自定义歌单后直接回到我的，等确认弹窗卸载后再响应返回。
+  useEffect(()=>{
+    if(activePage==='mine-playlist'&&minePlaylistId!==null&&!playlists.some(p=>p.id===minePlaylistId))goBackAndroid()
+  },[activePage,minePlaylistId,playlists])
+
+  const [libraryTab,setLibraryTab] = useState('all')
+  function showLibraryPage({ focusSearch = false, tab = 'all' } = {}) {
+    setLibraryTab(tab)
+    if (IS_ANDROID_APP && !focusSearch) setLibrarySearch('')
     if (IS_ANDROID_APP) navigateAndroid('library', 'mine')
     else setActivePage('library')
     window.requestAnimationFrame(() => {
@@ -1641,12 +1767,33 @@ export default function App() {
   async function createCloudData(includeKey=false) {
     // 原来把全部音频拼成一个 core 再 wrapCloudBackup；现分离稳定歌曲附件与学习目录。
     // const core=createLearningBackup(await loadLocalSongs(),{...学习记录});return wrapCloudBackup(core,includeKey)
-    const {extras,avatar}=await collectCloudExtras(includeKey)
-    return {songs:await loadLocalSongs(),state:{progress:{learnedBySong,reviewItems,favoriteSongIds,corrections,meaningOverrides,playbackRate,lyricSnapshots,readingStyle:defaultReadingStyle,lyricEditsBySong,songSettings},annotations:annotationsBySong,aiReviews,sentenceExplanations:sentenceExplanationsBySong,artworkOverrides},extras,avatar}
+    const localRecords = await loadLocalSongs()
+    const snapshot = latestBackupStateRef.current
+    const validSongIds = [...importedSongs, ...localRecords].filter(song => !song.isDemo).map(song => song.id)
+    const {extras,avatar}=await collectCloudExtras(includeKey, {
+      validSongIds,
+      includeRecentSongs: IS_ANDROID_APP,
+      recentSongIds: IS_ANDROID_APP ? snapshot.recentSongIds : undefined,
+    })
+    // S2 数据与本次歌曲、学习状态来自同一次读取，预览和上传均不改本机。
+    if(IS_ANDROID_APP)extras.syncV2=captureMerge(localRecords,snapshot.progress,localStorage)
+    return {
+      songs: localRecords,
+      state: {
+        progress: snapshot.progress,
+        annotations: snapshot.annotations,
+        aiReviews: snapshot.aiReviews,
+        sentenceExplanations: snapshot.sentenceExplanations,
+        artworkOverrides: snapshot.artworkOverrides,
+      },
+      extras,
+      avatar,
+    }
   }
 
   // 所有歌曲入口共用确认，下载成功持久保存后才进入歌曲；失败保留暗色封面与原数据。
   function askCloudSong(songId,after){
+    if(deletingSongId===songId||deletedSongIdsRef.current.has(songId))return false
     const song=allSongs.find(item=>item.id===songId)
     if(!song?.cloudPending)return false
     setCloudSongRequest({song,after});setCloudSongError('');setCloudSongProgress(0);return true
@@ -1662,13 +1809,19 @@ export default function App() {
     const request=cloudSongRequest;setCloudSongBusy(true);setCloudSongError('')
     try{
       const record=await withWebDavLock(async()=>{
+        if(deletedSongIdsRef.current.has(request.song.id))throw new Error('这首歌已被删除，无法继续下载。')
         const config=validateWebDav(await loadWebDavSettings())
         if(request.song.cloudAudio.origin&&request.song.cloudAudio.origin!==config.url)throw new Error('请在WebDAV设置中配置这份备份原来的云目录后重试。')
         const blob=await webDavDownload(config,request.song.cloudAudio.name,setCloudSongProgress,{sha256:request.song.cloudAudio.sha256})
-        // 音频单独下载校验，歌词等资料已随目录恢复。
-        return readCloudAudioAsset(blob,request.song)
+        // 音频单独下载校验，歌词等资料已随目录恢复；落盘前仍在锁内复核歌曲未被并发删除。
+        const assembled=await readCloudAudioAsset(blob,request.song)
+        if(deletedSongIdsRef.current.has(request.song.id))throw new Error('这首歌已被删除，未保存下载结果。')
+        const currentLocal=await loadLocalSongs()
+        const existing=currentLocal.find(item=>item.id===request.song.id)
+        if(!existing||existing.cloudAudio?.sha256!==request.song.cloudAudio.sha256)throw new Error('这首歌已被删除或变更，请刷新后重试。')
+        await storeTransferredSong(assembled)
+        return assembled
       })
-      await storeTransferredSong(record)
       const url=record.audioBlob instanceof Blob?URL.createObjectURL(record.audioBlob):'',{audioBlob,...metadata}=record
       localAudioUrlRef.current[record.id]=url;setLocalAudioUrls(previous=>({...previous,[record.id]:url}))
       setLocalSongs(previous=>previous.map(song=>song.id===record.id?metadata:song));setCloudSongRequest(null)
@@ -1676,7 +1829,21 @@ export default function App() {
     }catch(error){setCloudSongError(error.message||'下载失败，请重试。')}
     finally{setCloudSongBusy(false)}
   }
-  useEffect(()=>{if(IS_ANDROID_APP&&localSongsReady)markCloudDirty()},[localSongsReady,localSongs,learningState,artworkOverrides,readingStyle,playbackRate])
+  // 原依赖只有当前 readingStyle。本曲已单独设置时默认值变化也需要进入下一次备份。
+  // 离线编辑也记录版本。同步辅助数据写入失败不得中断原来的本机学习。
+  useEffect(()=>{
+    if(!IS_ANDROID_APP||!localSongsReady||localSongsLoadFailed||restoringRef.current)return
+    try{captureMerge(localSongs,learning.progress,localStorage,true)}
+    catch{setToast('同步记录暂时无法保存，请检查存储空间或备份本机资料。')}
+  },[localSongsReady,localSongsLoadFailed,localSongs,learnedBySong,lyricEditsBySong,masteredWords,playlists])
+//   useEffect(()=>{if(IS_ANDROID_APP&&localSongsReady)markCloudDirty()},[localSongsReady,localSongs,learningState,artworkOverrides,annotationsBySong,aiReviews,sentenceExplanationsBySong,defaultReadingStyle,playbackRate,masteredWords,playlists])
+  // 首次加载只建立基准，不能覆盖上次退出前的待传时间。恢复成功另行标记。
+  const cloudHydrated=useRef(false)
+  useEffect(()=>{
+    if(!IS_ANDROID_APP||!localSongsReady||localSongsLoadFailed||restoringRef.current)return
+    if(!cloudHydrated.current){cloudHydrated.current=true;return}
+    markCloudDirty()
+  },[localSongsReady,localSongsLoadFailed,localSongs,learningState,artworkOverrides,annotationsBySong,aiReviews,sentenceExplanationsBySong,defaultReadingStyle,playbackRate,playlists])
   useEffect(()=>{if(!IS_ANDROID_APP)return undefined;const changed=()=>markCloudDirty();for(const event of ['uta:profile-changed','uta:chats-changed','uta:ai-settings'])window.addEventListener(event,changed);return()=>{for(const event of ['uta:profile-changed','uta:chats-changed','uta:ai-settings'])window.removeEventListener(event,changed)}},[])
 
   async function chooseImportAudioFile(file) {
@@ -1783,14 +1950,19 @@ export default function App() {
     setToast(`已从电脑网页导入 ${imported} 首歌曲，原有手机歌曲保留。`)
   }
 
-  async function prepareBackupRestore(file) {
+  async function prepareBackupRestore(file, syncReview=null) {
     if (backupBusy || !file) return
     setBackupBusy('inspect')
     setBackupPreview(null)
     setBackupError('')
     try {
       // 旧入口：inspectLearningBackup(file)；云备份额外读取头像、对话和 AI 配置。
-      setBackupPreview(await inspectCloudBackup(file))
+      // 原 setBackupPreview(await inspectCloudBackup(file))，确认导入后才推进同步游标。
+      const inspection=await inspectCloudBackup(file)
+      // 包括历史快照和设置页在内，所有云目录入口共用只读预览。
+      const summary=IS_ANDROID_APP&&inspection.cloudCatalog
+        ?await restoreCloudData(inspection,{mode:'preview'}):null
+      setBackupPreview({...inspection,syncReview,summary})
       return true
     } catch (error) {
       setBackupError(error instanceof Error ? error.message : '无法读取备份文件。')
@@ -1805,44 +1977,84 @@ export default function App() {
     if (!backupPreview || backupBusy) return
     // 原所有入口均覆盖：if (!window.confirm('这会用备份中的歌曲和学习记录覆盖当前浏览器的数据。建议先导出当前备份。确定继续吗？')) return
     const addOnly = backupPreview.cloudCatalog && mode !== 'replace'
+    // 原 S1 只提示重复，S2 由预览处理同曲及不确定项。
+    // if(addOnly && backupPreview.syncReview?.similar && !window.confirm('其中有 '+backupPreview.syncReview.similar+' 首歌与本机或本批其他歌曲同名同歌手，但编号不同。继续会按不同歌曲添加，仍要添加吗？'))return
+//     const merging=addOnly&&mode==='merge'
+//     if(merging&&(!backupPreview.summary?.merge||!window.confirm('确认按预览合并掌握进度、熟词和歌单？较新的取消或移除也会生效。歌曲文件和人工修改保留本机版本。')))return
+    // 日常核对只允许添加新歌，历史预览才提供整份恢复。旧合并事件也不能进入写入流程。
+    if (!['add','replace'].includes(mode) || (backupPreview.syncReview?.source==='sync' && !addOnly)) return
     if (!addOnly && !window.confirm('整份覆盖会替换本机全部歌曲和学习记录，手机新增进度可能丢失。建议先备份。确定继续整份覆盖吗？')) return
     setBackupBusy('restore')
     setBackupError('')
-    const previousStorage = Object.fromEntries(Object.values(BACKUP_STORAGE_KEYS).map((key) => [key, localStorage.getItem(key)]))
+    restoringRef.current = true
+    cancelSentenceGeneration()
+    const previousStorageKeys = [...Object.values(BACKUP_STORAGE_KEYS), ...(IS_ANDROID_APP ? [RECENT_SONGS_KEY] : [])]
+    const previousStorage = Object.fromEntries(previousStorageKeys.map((key) => [key, localStorage.getItem(key)]))
     let previousSongs = null
+    let succeeded = false
     try {
       const { manifest } = backupPreview
       // 原云端一律覆盖：if(backupPreview.extras){await restoreCloudData(backupPreview);window.location.reload();return}
       if (backupPreview.extras) {
-        const result = await withWebDavLock(() => restoreCloudData(backupPreview, { mode: addOnly ? 'add' : 'replace' }))
+        // 旧 const result = await withWebDavLock(() => restoreCloudData(backupPreview, {
+        const result = await withWebDavLock(() => restoreWithRecovery(backupPreview, {
+          androidRecovery:IS_ANDROID_APP,
+          // 原 mode: merging?'merge':addOnly?'add':'replace', expected:merging?backupPreview.summary:undefined
+          mode: addOnly?'add':'replace',
+          builtinSongIds: importedSongs.map(song => song.id),
+          syncRecentSongs: IS_ANDROID_APP,
+        }))
+        if(backupPreview.syncReview){
+          // 仅确认这份预览；游标写入异常也不能让成功的导入误报失败。
+          try{acceptSnapshot(backupPreview.syncReview.config,backupPreview.syncReview.key)}catch{/* 下次再次核对 */}
+        }
+        // 原条件为 addOnly && !merging && !result.added，现仅有追加和整份恢复。
         if (addOnly && !result.added) { setBackupPreview(null); setBackupBusy(''); setToast('没有新歌，本机歌曲和学习记录已保留。'); return }
+        succeeded = true
+        if(IS_ANDROID_APP)markCloudDirty()
         window.location.reload(); return
       }
-      const restoredStorage = {
-        [PROGRESS_KEY]: JSON.stringify(manifest.progress),
-        [ANNOTATION_KEY]: JSON.stringify(manifest.annotations),
-        [AI_REVIEW_KEY]: JSON.stringify(manifest.aiReviews),
-        [SENTENCE_EXPLANATION_KEY]: JSON.stringify(manifest.sentenceExplanations),
-        [ARTWORK_OVERRIDES_KEY]: JSON.stringify(manifest.artworkOverrides || {}),
-      }
-      previousSongs = await loadLocalSongs()
-      await replaceLocalSongs(songsFromLearningBackup(backupPreview))
-      try {
-        Object.entries(restoredStorage).forEach(([key, value]) => localStorage.setItem(key, value))
-      } catch (error) {
-        let rollbackFailed = false
+      await withWebDavLock(async () => {
+        const restoredLocalSongs = songsFromLearningBackup(backupPreview)
+        const restoredStorage = {
+          [PROGRESS_KEY]: JSON.stringify(manifest.progress),
+          [ANNOTATION_KEY]: JSON.stringify(manifest.annotations),
+          [AI_REVIEW_KEY]: JSON.stringify(manifest.aiReviews),
+          [SENTENCE_EXPLANATION_KEY]: JSON.stringify(manifest.sentenceExplanations),
+          [ARTWORK_OVERRIDES_KEY]: JSON.stringify(manifest.artworkOverrides || {}),
+        }
+        if (IS_ANDROID_APP) {
+          const restoredValidIds = new Set([...importedSongs.map(song => song.id), ...restoredLocalSongs.map(song => song.id)])
+          const cleanedRecent = normalizeRecentSongIdsForCloud(readRecentSongIds(localStorage), restoredValidIds)
+          restoredStorage[RECENT_SONGS_KEY] = JSON.stringify(cleanedRecent)
+        }
+        previousSongs = await loadLocalSongs()
+        await replaceLocalSongs(restoredLocalSongs)
         try {
-          Object.keys(previousStorage).forEach((key) => localStorage.removeItem(key))
-          Object.entries(previousStorage).forEach(([key, value]) => { if (value !== null) localStorage.setItem(key, value) })
-        } catch { rollbackFailed = true }
-        try { await replaceLocalSongs(previousSongs) } catch { rollbackFailed = true }
-        if (rollbackFailed) throw new Error('恢复未完成，且自动回滚失败。请不要清除浏览器数据，并用原备份重试。')
-        throw error
-      }
+          Object.entries(restoredStorage).forEach(([key, value]) => localStorage.setItem(key, value))
+        } catch (error) {
+          let rollbackFailed = false
+          for (const [key, value] of Object.entries(previousStorage)) {
+            try {
+              if (value === null) localStorage.removeItem(key)
+              else localStorage.setItem(key, value)
+            } catch { rollbackFailed = true }
+          }
+          try { await replaceLocalSongs(previousSongs) } catch { rollbackFailed = true }
+          if (rollbackFailed) throw new Error('恢复未完成，且自动回滚失败。请不要清除浏览器数据，并用原备份重试。')
+          throw error
+        }
+      })
+      succeeded = true
+      if(IS_ANDROID_APP)markCloudDirty()
       window.location.reload()
     } catch (error) {
+      // 回滚失败时必须先在启动阶段恢复，避免界面继续写入不完整的数据。
+      if(error?.recoveryRequired){window.location.reload();return}
       setBackupError(error instanceof Error ? error.message : '恢复失败，原有数据未更改。')
       setBackupBusy('')
+    } finally {
+      if (!succeeded) restoringRef.current = false
     }
   }
 
@@ -1995,41 +2207,81 @@ export default function App() {
     if (IS_ANDROID_APP&&!confirmed) { setSongToDelete(song); return }
     if (!IS_ANDROID_APP&&!window.confirm(`确定删除《${song.title}》吗？歌词、音频和这首歌的学习进度都会从当前浏览器移除。`)) return
     setDeletingSongId(song.id)
+    setCloudSongRequest(current => (current?.song?.id === song.id && !cloudSongBusy ? null : current))
     try {
       await deleteLocalSong(song.id)
-      cancelledAiSongsRef.current.add(song.id)
-      // 删除歌曲同样立即作废其解析任务，释放队列且拒绝迟到响应。
-      cancelSentenceGeneration(song.id)
-      const pendingAi = loadLocal(PENDING_AI_IMPORT_KEY, [])
-      localStorage.setItem(PENDING_AI_IMPORT_KEY, JSON.stringify((Array.isArray(pendingAi) ? pendingAi : []).filter((id) => id !== song.id)))
-      const audioObjectUrl = localAudioUrlRef.current[song.id]
-      if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl)
-      const { [song.id]: removedUrl, ...remainingUrls } = localAudioUrlRef.current
-      localAudioUrlRef.current = remainingUrls
-      setLocalAudioUrls(remainingUrls)
-      setLocalSongs((previous) => previous.filter((item) => item.id !== song.id))
-      setAnnotationsBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
-      setAiReviews((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
-      setSentenceExplanationsBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
-      setLearnedBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
-      setReviewItems((previous) => previous.filter((item) => item.songId !== song.id))
-      setFavoriteSongIds((previous) => previous.filter((songId) => songId !== song.id))
-      setCorrections((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith(`${song.id}:`))))
-      setLearningState((previous) => {
-        const { [song.id]: removed, ...lyricSnapshots } = previous.progress.lyricSnapshots || {}
-        return { ...previous, progress: { ...previous.progress, lyricSnapshots } }
-      })
-      if (song.id === activeSong.id) {
-        const nextSong = allSongs.find((item) => item.id !== song.id) || initialSong()
-        chooseSong(nextSong.id)
-      }
-      setToast(`已删除《${song.title}》及其本机保存的数据。`)
     } catch {
       // 安卓错误信息也使用本机文案，避免残留浏览器称呼。
       setToast(IS_ANDROID_APP?'删除失败：未能更新本机歌曲库，请重试。':'删除失败：浏览器未能更新本地歌曲库。')
-    } finally {
       setDeletingSongId('')
+      return
     }
+    deletedSongIdsRef.current.add(song.id)
+    setCloudSongRequest(current => (current?.song?.id === song.id && !cloudSongBusy ? null : current))
+    cancelledAiSongsRef.current.add(song.id)
+    // 删除歌曲同样立即作废其解析任务，释放队列且拒绝迟到响应。
+    cancelSentenceGeneration(song.id)
+    const audioObjectUrl = localAudioUrlRef.current[song.id]
+    if (audioObjectUrl) URL.revokeObjectURL(audioObjectUrl)
+    const { [song.id]: removedUrl, ...remainingUrls } = localAudioUrlRef.current
+    localAudioUrlRef.current = remainingUrls
+    setLocalAudioUrls(remainingUrls)
+    setLocalSongs((previous) => previous.filter((item) => item.id !== song.id))
+    setAnnotationsBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
+    setAiReviews((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
+    setSentenceExplanationsBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
+    setLearnedBySong((previous) => { const { [song.id]: removed, ...rest } = previous; return rest })
+    setReviewItems((previous) => previous.filter((item) => item.songId !== song.id))
+    setFavoriteSongIds((previous) => previous.filter((songId) => songId !== song.id))
+    setCorrections((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith(`${song.id}:`))))
+    setLearningState((previous) => {
+      const { [song.id]: removed, ...lyricSnapshots } = previous.progress.lyricSnapshots || {}
+      return { ...previous, progress: { ...previous.progress, lyricSnapshots } }
+    })
+    if (song.id === activeSongIdRef.current) {
+      const nextSong = sentenceSongsRef.current.find((item) => item.id !== song.id && !item.cloudPending) || sentenceSongsRef.current.find((item) => item.id !== song.id) || initialSong()
+      chooseSong(nextSong.id)
+    }
+    // 歌曲已在 IndexedDB 移除；所有辅助持久化清理按 best-effort 独立执行，避免误报删除失败。
+    let cleanupWarning = false
+    try {
+      const pendingAi = loadLocal(PENDING_AI_IMPORT_KEY, [])
+      localStorage.setItem(PENDING_AI_IMPORT_KEY, JSON.stringify((Array.isArray(pendingAi) ? pendingAi : []).filter((id) => id !== song.id)))
+    } catch {
+      cleanupWarning = true
+    }
+    if (IS_ANDROID_APP) {
+      try {
+        // 本机删歌时一并移除播放历史。
+        if(IS_ANDROID_APP)updatePlayedIds(localStorage,song.id,true)
+        setRecentSongIds(previous => removeRecentSong(previous, song.id))
+        if (localStorage.getItem(RECENT_LEARN_KEY) === song.id) {
+          setRecentLearnId('')
+          localStorage.removeItem(RECENT_LEARN_KEY)
+        }
+        if (localStorage.getItem(RECENT_SING_KEY) === song.id) {
+          setRecentSingId('')
+          localStorage.removeItem(RECENT_SING_KEY)
+        }
+      } catch {
+        cleanupWarning = true
+      }
+      try {
+        const pruned = pruneDeletedSongFromPlaylists(playlistsRef.current, song.id)
+        if (pruned !== playlistsRef.current) {
+          if (savePlaylists(localStorage, pruned)) {
+            playlistsRef.current = pruned
+            setPlaylists(pruned)
+          } else {
+            cleanupWarning = true
+          }
+        }
+      } catch {
+        cleanupWarning = true
+      }
+    }
+    setToast(cleanupWarning ? `已删除《${song.title}》，但清理辅助记录或歌单时出现异常。` : `已删除《${song.title}》及其本机保存的数据。`)
+    setDeletingSongId('')
   }
 
   function choosePlaybackRate(nextRate) {
@@ -2359,11 +2611,20 @@ export default function App() {
     }
   }
 
+  // 我的页和歌单详情使用同一套歌曲及管理回调，搜索词不污染学习页的完整歌曲库。
+  const mineLibraryProps = {
+    songs:androidAllSongs, total:androidLibraryTotal, songsReady:localSongsReady && !localSongsLoadFailed,
+    suspended:Boolean(cloudSongRequest || songToDelete), onImport:openImportDialog, artworkFor:artworkForSong,
+    learnedBySong, recentSongIds, playlists, onCreatePlaylist:handleCreatePlaylist, onDeletePlaylist:handleDeletePlaylist,
+    onUpdateSongPlaylists:handleUpdateSongPlaylists, onUpdatePlaylistSongs:handleUpdatePlaylistSongs,
+    onOpen:chooseSongFromLibrary, onDelete:removeImportedSong, onEdit:setEditingDetailsSong, deletingSongId, activeSongId:activeSong.id,
+  }
+
   return <>
     {/* 云目录歌曲按首确认下载，完整校验和本机保存完成后再取消暗色状态。 */}
     {cloudSongRequest&&<div className="line-editor-backdrop" onClick={()=>{if(!cloudSongBusy)setCloudSongRequest(null)}}><section className="line-editor cloud-song-download" role="dialog" aria-modal="true" aria-labelledby="cloud-song-download-title" onClick={event=>event.stopPropagation()}><header><h2 id="cloud-song-download-title">下载歌曲音频</h2></header><p>《{cloudSongRequest.song.title}》的歌词、封面和学习进度已恢复。是否下载这首歌的音频？约 {(cloudSongRequest.song.cloudAudio.size/1048576).toFixed(1)} MB。</p>{cloudSongBusy&&<p role="status">正在下载与校验…{cloudSongProgress}%</p>}{cloudSongError&&<p role="alert" className="line-editor-error">{cloudSongError}</p>}<footer><button type="button" disabled={cloudSongBusy} onClick={()=>setCloudSongRequest(null)}>取消</button><button type="button" disabled={cloudSongBusy} onClick={downloadRequestedCloudSong}>{cloudSongBusy?'下载中…':'确认下载'}</button></footer></section></div>}
     {/* 原选歌窗口只有完整歌曲库，以前内联的切歌回调移至 chooseStudySong。 */}
-    {IS_ANDROID_APP && songPickerOpen === 'library' && <div className="study-song-picker" role="dialog" aria-modal="true" aria-label="选择歌曲"><button className="study-picker-close" type="button" onClick={() => setSongPickerOpen(false)} aria-label="返回当前练习">‹ 返回</button><AndroidSongLibrary selectionMode songs={allSongs.filter((song) => !song.isDemo && normalizeSongSearch(`${song.title}${song.artist}`).includes(normalizeSongSearch(songPickerSearch)))} total={androidLibraryTotal} search={songPickerSearch} onSearch={setSongPickerSearch} artworkFor={artworkForSong} learnedBySong={learnedBySong} activeSongId={activeSong.id} onOpen={chooseStudySong} /></div>}
+    {IS_ANDROID_APP && songPickerOpen === 'library' && <div className="study-song-picker" role="dialog" aria-modal="true" aria-label="选择歌曲">{/* 原独立返回行移到选歌标题旁。<button className="study-picker-close" type="button" onClick={() => setSongPickerOpen(false)} aria-label="返回当前练习">‹ 返回</button> */}<AndroidSongLibrary onBack={() => setSongPickerOpen(false)} selectionMode songs={androidAllSongs} total={androidLibraryTotal} songsReady={localSongsReady && !localSongsLoadFailed} suspended={Boolean(cloudSongRequest || songToDelete)} search={songPickerSearch} onSearch={setSongPickerSearch} artworkFor={artworkForSong} learnedBySong={learnedBySong} recentSongIds={recentSongIds} playlists={playlists} activeSongId={activeSong.id} onOpen={chooseStudySong} /></div>}
     {IS_ANDROID_APP && songPickerOpen === 'quick' && <div className="study-quick-picker-backdrop" onClick={() => setSongPickerOpen(false)}>
       <section ref={quickStudyPickerRef} className="study-quick-picker" role="dialog" aria-modal="true" aria-label="快捷选歌" tabIndex={-1}
         onClick={event => event.stopPropagation()}
@@ -2410,18 +2671,23 @@ export default function App() {
     <div className="page-grain" aria-hidden="true" />
     {/* 删除框独立于歌曲操作菜单，只有点击中文“删除”按钮才进入原有删除流程。 */}
     {IS_ANDROID_APP&&songToDelete&&<DeleteSongDialog song={songToDelete} onCancel={()=>setSongToDelete(null)} onConfirm={()=>{const song=songToDelete;setSongToDelete(null);void removeImportedSong(song,true)}}/>}
-    <audio ref={audioRef} src={audioUrl || undefined} preload="metadata" onLoadedMetadata={handleAudioLoadedMetadata} onTimeUpdate={handleAudioTimeUpdate} onEnded={() => { clipEndRef.current = null; continuousPlaybackRef.current = false; setPlayingLineId(null); setSingAlongPlaying(false) }} onError={() => { continuousPlaybackRef.current = false; setPlayingLineId(null); setSingAlongPlaying(false); setAudioError(`未能加载《${activeSong.title}》的音频文件。`) }} />
+    {/* 仅在主音频真正开始播放后登记，跳过示例、切歌残留事件和静默歌词。 */}
+    <audio onPlaying={event=>{
+      const audio=event.currentTarget
+      if(IS_ANDROID_APP && !activeSong.isDemo && audioUrl && !audio.paused && audio.currentSrc===audio.src)
+        updatePlayedIds(localStorage,activeSong.id)
+    }} ref={audioRef} src={audioUrl || undefined} preload="metadata" onLoadedMetadata={handleAudioLoadedMetadata} onTimeUpdate={handleAudioTimeUpdate} onEnded={() => { clipEndRef.current = null; continuousPlaybackRef.current = false; setPlayingLineId(null); setSingAlongPlaying(false) }} onError={() => { continuousPlaybackRef.current = false; setPlayingLineId(null); setSingAlongPlaying(false); setAudioError(`未能加载《${activeSong.title}》的音频文件。`) }} />
     {/* 原条件仅隐藏三个主页的品牌栏：!(IS_ANDROID_APP && activePage.startsWith('mobile-'))。 */}
     {/* 安卓歌曲库也由自身标题承担页头，去掉顶部UTA栏后内容自然上移；网页沿用原页头。 */}
     {/* 原先独立页面只为歌曲库隐藏品牌栏；帮助也使用自己的标题栏。 */}
-    {!(IS_ANDROID_APP && (activePage.startsWith('mobile-') || ['library', 'help'].includes(activePage))) && <header className={`topbar ${IS_ANDROID_APP ? `android-topbar ${['lesson', 'sing-along'].includes(activePage) ? 'study-topbar-hidden' : ''}` : ''}`}>
+    {!(IS_ANDROID_APP && (activePage.startsWith('mobile-') || ['library', 'help', 'cloud', 'play-history', 'mine-playlist'].includes(activePage))) && <header className={`topbar ${IS_ANDROID_APP ? `android-topbar ${['lesson', 'sing-along'].includes(activePage) ? 'study-topbar-hidden' : ''}` : ''}`}>
       <button className="brand" type="button" onClick={showLessonPage} aria-label="UTA 首页"><span className="brand-mark">う</span><span>UTA<span className="brand-dot">.</span></span></button>
       {/* 旧网页顶部导航保留；安卓使用下方固定的三按钮导航。 */}
       {!IS_ANDROID_APP && <nav className="main-nav" aria-label="主导航"><button className={activePage === 'lesson' ? 'active' : ''} type="button" onClick={showLessonPage}>发音学习</button><button className={activePage === 'library' ? 'active' : ''} type="button" onClick={() => showLibraryPage()}>歌曲库</button><button type="button" onClick={showReviewQueue}>复习</button></nav>}
       {!IS_ANDROID_APP && <div className="top-actions"><button className="icon-button" type="button" onClick={focusLibrarySearch} aria-label="搜索歌曲"><Search size={20} /></button><button className="settings-trigger" type="button" onClick={() => setSettingsOpen(true)} aria-label="设置"><Settings size={19} /><span>设置</span></button></div>}
     </header>}
 
-    {IS_ANDROID_APP && <WebDavAutoSync onCreateBackup={createCloudData} onNotice={setToast}/>}
+    {IS_ANDROID_APP && localSongsReady && !localSongsLoadFailed && <WebDavAutoSync paused={!!backupPreview||!!backupBusy} onCreateBackup={createCloudData} onNotice={setToast}/>}
     {IS_ANDROID_APP && <AppUpdatePrompt updates={appUpdates}/>}
     {/* 首次询问避开启动页、设置及更新弹窗，个人资料保存后立即关闭。 */}
     {IS_ANDROID_APP&&<JapaneseLevelOnboarding japaneseLevel={japaneseLevel} teachingMode={teachingMode} onComplete={completeLearningOnboarding} enabled={Boolean(learningOnboarding)&&!androidLaunchVisible&&activePage.startsWith('mobile-')&&!settingsOpen&&!appUpdates.checking&&!appUpdates.prompt&&!appUpdates.installing&&!importOpen}/>}
@@ -2444,6 +2710,16 @@ export default function App() {
     <main data-demo-route={activePage} id="top" className={IS_ANDROID_APP ? `android-main ${activePage.startsWith('mobile-') ? 'android-home-main' : ''} ${activePage === 'lesson' ? `android-lesson-page ${unifiedStudy ? `unified-study-page ${timestampEditing?'timestamp-debug-mode':''}` : ''}` : ''}` : ''} data-reading-style={readingStyle} onScrollCapture={unifiedStudy ? () => { lyricTapRef.current?.cancel(); cancelLyricPress() } : undefined}>
       {/* 首页反馈卡片优先于旧QQ群提醒；启动图、新手/更新、导入及设置不提前消耗机会。 */}
       {/* 独立帮助路由复用安卓返回栈，返回到「我的」。 */}
+      {/* 我的云备份与原设置入口共用传输和恢复校验。 */}
+      {/* 歌单详情沿用原来的歌单筛选和编辑弹窗，但不显示旧歌曲库。 */}
+      {IS_ANDROID_APP && activePage==='mine-playlist' && <AndroidSongLibrary {...mineLibraryProps}
+        initialTab={minePlaylistId===null?'all':'playlist:'+minePlaylistId} search={mineSearch} onSearch={setMineSearch}
+        renderMine={actions=><MinePlaylist {...actions} playlistId={minePlaylistId} allSongs={androidAllSongs}
+          songsReady={mineLibraryProps.songsReady} learnedBySong={learnedBySong} artworkFor={artworkForSong}
+          search={mineSearch} onSearch={setMineSearch} onBack={goBackAndroid} onImport={openImportDialog}/>}/>}
+      {/* 本机历史与最近学习分开，系统返回沿用原路由栈。 */}
+      {IS_ANDROID_APP && activePage === 'play-history' && <PlayHistory songs={androidAllSongs} ids={readPlayedIds(localStorage)} artworkFor={artworkForSong} onOpen={chooseSongFromLibrary} onBack={goBackAndroid}/>}
+      {IS_ANDROID_APP && activePage === 'cloud' && <WebDavPanel onBack={goBackAndroid} onCreateBackup={createCloudData} onRestore={prepareBackupRestore} previewError={backupError} previewOpen={Boolean(backupPreview)} ready={localSongsReady && !localSongsLoadFailed}/>}
       {IS_ANDROID_APP && activePage === 'help' && <AndroidHelp onBack={goBackAndroid} />}
       {IS_ANDROID_APP&&<FeedbackInvite onVisibleChange={setFeedbackInviteVisible} enabled={activePage==='mobile-learn'&&!androidLaunchVisible&&localSongsReady&&!needsLearningOnboarding&&!settingsOpen&&!importOpen&&!importBusy&&!importPreparing&&!backupPreview&&!computerShare&&!appUpdates.checking&&!appUpdates.prompt&&!appUpdates.installing&&!appUpdates.downloadState.busy}/>}
       {/* 安卓三屏首页按确认稿呈现，模式卡片只负责进入现有功能。 */}
@@ -2456,8 +2732,18 @@ export default function App() {
       {IS_ANDROID_APP&&activePage.startsWith('mobile-')&&<AndroidHomePager tab={mobileTab} onSelect={showMobileTab} enabled={!androidLaunchVisible&&!settingsOpen&&!feedbackInviteVisible&&!needsLearningOnboarding&&!appUpdates.prompt&&!importOpen}>{{
         learn:<AndroidHome songs={allSongs} recentSongIds={recentSongIds} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab="learn" recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}}/>,
         // 沿用底栏和左右滑动的页序，第二页直接展示熟词本。
-        review:<MasteredWords words={masteredWords} onRemove={removeMasteredWord}/>,
-        mine:<AndroidHome songs={allSongs} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab="mine" recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}} onOpenHelp={()=>navigateAndroid('help','mine')}/>
+        // review:<MasteredWords words={masteredWords} onRemove={removeMasteredWord}/>,
+        // 旧版我的入口保留对照
+        // mine:<AndroidHome songs={allSongs} artworkFor={artworkForSong} learnedBySong={learnedBySong} reviewItems={reviewItems} onOpenSong={chooseSongFromLibrary} onImport={openImportDialog} tab="mine" recentLearn={recentLearnSong?{song:recentLearnSong,artwork:artworkForSong(recentLearnSong)}:null} recentSing={recentSingSong?{song:recentSingSong,artwork:artworkForSong(recentSingSong)}:null} onEnterLearn={enterRecentLearning} onEnterSingAlong={showSingAlong} onEnterReview={showReviewQueue} onOpenLibrary={()=>showLibraryPage()} onOpenSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}} onOpenHelp={()=>navigateAndroid('help','mine')}/>
+        // mine:<AndroidSongLibrary renderMine={actions => <AndroidMine onHistory={()=>navigateAndroid('play-history','mine')} {...actions} playlists={playlists} songsReady={localSongsReady && !localSongsLoadFailed} words={masteredWords.length} level={japaneseLevel} learnedBySong={learnedBySong} artworkFor={artworkForSong} recent={recentLearnSong} onImport={openImportDialog} onLibrary={showLibraryPage} onSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}} onHelp={()=>navigateAndroid('help','mine')} onCloud={()=>{setBackupError('');navigateAndroid('cloud','mine')}} />} songs={androidAllSongs} total={androidLibraryTotal} songsReady={localSongsReady && !localSongsLoadFailed} suspended={Boolean(cloudSongRequest || songToDelete)} search="" onSearch={setLibrarySearch} onImport={openImportDialog} artworkFor={artworkForSong} learnedBySong={learnedBySong} recentSongIds={recentSongIds} playlists={playlists} onCreatePlaylist={handleCreatePlaylist} onDeletePlaylist={handleDeletePlaylist} onUpdateSongPlaylists={handleUpdateSongPlaylists} onUpdatePlaylistSongs={handleUpdatePlaylistSongs} onOpen={chooseSongFromLibrary} onDelete={removeImportedSong} onEdit={setEditingDetailsSong} deletingSongId={deletingSongId} activeSongId={activeSong.id} />
+        // 熟词本作为我的页签嵌入，仍使用原来的熟词列表和移出逻辑。
+        mine:<AndroidSongLibrary {...mineLibraryProps} search="" onSearch={setMineSearch}
+          renderMine={actions=><AndroidMine {...actions} playlists={playlists} songsReady={mineLibraryProps.songsReady}
+            words={masteredWords.length} wordBook={<MasteredWords embedded words={masteredWords} onRemove={removeMasteredWord}/>}
+            level={japaneseLevel} learnedBySong={learnedBySong} artworkFor={artworkForSong} recent={recentLearnSong}
+            onPlaylist={openMinePlaylist} onImport={openImportDialog} onHistory={()=>navigateAndroid('play-history','mine')}
+            onSettings={tab=>{setDemoSettingsTab(tab||null);setSettingsOpen(true)}} onHelp={()=>navigateAndroid('help','mine')}
+            onCloud={()=>{setBackupError('');navigateAndroid('cloud','mine')}}/>}/>
       }}</AndroidHomePager>}
       {/* 旧主页复习渲染已由上方滑动容器接管，保留对照：
       {IS_ANDROID_APP&&(activePage==='mobile-review'||activePage==='review-list')&&<ReviewBook songs={allSongs} items={reviewItems} onItemsChange={setReviewItems} artworkFor={artworkForSong} audioFor={song=>song.isLocal?localAudioUrls[song.id]||'':song.audioFile?import.meta.env.BASE_URL+song.audioFile.split('/').map(encodeURIComponent).join('/'):''} sentenceCache={sentenceExplanationsBySong} annotations={annotationsBySong} meaningOverrides={meaningOverrides} corrections={corrections} level={japaneseLevel} songSettings={songSettings} defaultReadingStyle={defaultReadingStyle} onReadingSettings={(id,patch)=>updateLearningMap('songSettings',previous=>({...previous,[id]:{...previous?.[id],...patch}}),true)} onDetailChange={setReviewDetailOpen} onOpenSong={(id,lineId)=>{chooseSongFromLibrary(id);setActiveLineId(lineId)}}/>}
@@ -2486,7 +2772,7 @@ export default function App() {
       {/* 原播放器传参保留对照：
       {unifiedStudy && <AndroidStudyPlayer song={activeSong} onLanguage={changeSongLanguage} readingOptions={activeSongSettings} onReadingOptions={updateSongSettings} transport={study.transport} rate={playbackRate} onRate={choosePlaybackRate} readingStyle={readingStyle} onReadingStyle={setReadingStyle} showTranslation={showStudyTranslation} onTranslation={setShowStudyTranslation} ready={readySentenceCount} total={activeSong.lines.length} generating={Boolean(sentenceExplanationJob)} onGenerate={generateCurrentSongExplanations} onReview={() => { stopLinePlayback(); setLyricAiReviewSong(activeSong) }} chat={<LyricChat key={activeSong.id} song={activeSong} lineId={activeLine.id} annotations={annotations} corrections={corrections} />} />}
       */}
-      {unifiedStudy && <AndroidStudyPlayer timestampEditing={timestampEditing} onTimestampEditing={setTimestampEditing} timestampBusy={timestampBusy} song={activeSong} onChooseSong={() => openStudySongPicker('quick')} quickPickerOpen={songPickerOpen === 'quick'} onLanguage={changeSongLanguage} readingOptions={activeSongSettings} onReadingOptions={updateSongSettings} transport={study.transport} rate={playbackRate} onRate={choosePlaybackRate} readingStyle={readingStyle} onReadingStyle={setReadingStyle} showTranslation={showStudyTranslation} onTranslation={setShowStudyTranslation} ready={readySentenceCount} total={activeSong.lines.length} generating={Boolean(sentenceExplanationJob)} onGenerate={()=>generateCurrentSongExplanations(false)} onRegenerate={()=>generateCurrentSongExplanations(true)} onDeleteAnalyses={()=>setSentenceDeleteTarget({songId:activeSong.id,lineId:null})} hasAnalyses={Object.keys(currentSentenceCache).length>0} generationProgress={sentenceExplanationJob?.songId===activeSong.id?sentenceExplanationJob:null} onReview={() => { stopLinePlayback(); setLyricAiReviewSong(activeSong) }} chat={<LyricChat key={activeSong.id} song={activeSong} lineId={activeLine.id} annotations={annotations} corrections={corrections} />} />}
+      {unifiedStudy && <AndroidStudyPlayer defaultStyle={defaultReadingStyle} onDefaultStyle={setDefaultReadingStyle} timestampEditing={timestampEditing} onTimestampEditing={setTimestampEditing} timestampBusy={timestampBusy} song={activeSong} onChooseSong={() => openStudySongPicker('quick')} quickPickerOpen={songPickerOpen === 'quick'} onLanguage={changeSongLanguage} readingOptions={activeSongSettings} onReadingOptions={updateSongSettings} transport={study.transport} rate={playbackRate} onRate={choosePlaybackRate} readingStyle={readingStyle} onReadingStyle={setReadingStyle} showTranslation={showStudyTranslation} onTranslation={setShowStudyTranslation} ready={readySentenceCount} total={activeSong.lines.length} generating={Boolean(sentenceExplanationJob)} onGenerate={()=>generateCurrentSongExplanations(false)} onRegenerate={()=>generateCurrentSongExplanations(true)} onDeleteAnalyses={()=>setSentenceDeleteTarget({songId:activeSong.id,lineId:null})} hasAnalyses={Object.keys(currentSentenceCache).length>0} generationProgress={sentenceExplanationJob?.songId===activeSong.id?sentenceExplanationJob:null} onReview={() => { stopLinePlayback(); setLyricAiReviewSong(activeSong) }} chat={<LyricChat key={activeSong.id} song={activeSong} lineId={activeLine.id} annotations={annotations} corrections={corrections} />} />}
       {/* 已按用户要求移除逐句页顶部返回按钮；系统返回手势和底部导航继续可用。 */}
       <section className="hero anime-hero" aria-labelledby="song-title" style={{ '--hero-art': `url(${twilightStation})` }}>
         <div className="hero-art" aria-hidden="true" />
@@ -2635,7 +2921,7 @@ export default function App() {
       </section>}
 
       {activePage === 'library' && <section className="library-section library-page" id="library" aria-labelledby="library-title">
-        {IS_ANDROID_APP && <AndroidSongLibrary onBack={goBackAndroid} songs={androidLibrarySongs} total={androidLibraryTotal} search={librarySearch} onSearch={setLibrarySearch} onImport={openImportDialog} artworkFor={artworkForSong} learnedBySong={learnedBySong} onOpen={chooseSongFromLibrary} onDelete={removeImportedSong} onArtwork={openArtworkEditor} onEdit={setEditingDetailsSong} deletingSongId={deletingSongId} activeSongId={activeSong.id} />}
+        {IS_ANDROID_APP && <AndroidSongLibrary initialTab={libraryTab} onBack={goBackAndroid} songs={androidAllSongs} total={androidLibraryTotal} songsReady={localSongsReady && !localSongsLoadFailed} suspended={Boolean(cloudSongRequest || songToDelete)} search={librarySearch} onSearch={setLibrarySearch} onImport={openImportDialog} artworkFor={artworkForSong} learnedBySong={learnedBySong} recentSongIds={recentSongIds} playlists={playlists} onCreatePlaylist={handleCreatePlaylist} onDeletePlaylist={handleDeletePlaylist} onUpdateSongPlaylists={handleUpdateSongPlaylists} onUpdatePlaylistSongs={handleUpdatePlaylistSongs} onOpen={chooseSongFromLibrary} onDelete={removeImportedSong} onEdit={setEditingDetailsSong} deletingSongId={deletingSongId} activeSongId={activeSong.id} />}
         {/* 原网页歌曲库保留作对照；安卓使用上方独立的简洁布局。 */}
         {!IS_ANDROID_APP && <>
         <div className="library-top"><div><p className="eyebrow">YOUR IMPORTED SONGS</p><h2 id="library-title">歌曲库</h2><p>从已导入的歌词中选一首，继续练习发音与词汇。</p></div><div className="library-top-actions"><label className="library-search"><Search size={14} /><input id="library-search" type="search" value={librarySearch} onChange={(event) => setLibrarySearch(event.target.value)} placeholder="搜索歌名或歌手" aria-label="搜索歌名或歌手" />{librarySearch && <button type="button" onClick={() => setLibrarySearch('')} aria-label="清除搜索"><X size={13} /></button>}</label><span className="library-count">{librarySearch ? `找到 ${visibleLibrarySongs.length} / ${allSongs.length} 首` : `已导入 ${allSongs.length} 首`}</span><button className="library-import-trigger" type="button" onClick={openImportDialog}><Download size={14} /> 导入歌曲</button>{!IS_ANDROID_APP && <button className="library-import-trigger" type="button" onClick={shareComputerSongs}><Upload size={14} /> 共享到手机</button>}</div></div>
@@ -2704,12 +2990,27 @@ export default function App() {
     {/* 旧网页页脚保留；安卓让底部主导航固定在屏幕下沿。 */}
     {!IS_ANDROID_APP && <footer><span>UTA. Learn Japanese, one lyric at a time.</span><span>自动注音在本机生成 · 词义数据：<a href="https://github.com/tomoshi-app/tomoshi-dict-data" target="_blank" rel="noreferrer">Tomoshi / EDRDG</a> · AI 请求仅在你主动点击后发起</span></footer>}
 
-    {settingsOpen && <SettingsDialog japaneseLevel={japaneseLevel} teachingMode={teachingMode} onTeachingModeChange={changeTeachingMode} initialTab={demoSettingsTab} updates={appUpdates} onCloudExport={createCloudData} readingStyle={readingStyle} onReadingStyleChange={setReadingStyle} onClose={() => setSettingsOpen(false)} onExport={exportLearningData} onRestore={async (file) => { const ready = await prepareBackupRestore(file); if (ready) setSettingsOpen(false) }} backupBusy={backupBusy} backupError={backupError} />}
-    {backupPreview && <div className="backup-backdrop" role="presentation" onClick={() => { if (backupBusy !== 'restore') { setBackupPreview(null); setBackupError('') } }}><section className="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-dialog-title" onClick={(event) => event.stopPropagation()}>
+    {/* 安卓学习设置改全局默认值，原单曲回调只用于歌曲页。 */}
+    {settingsOpen && <SettingsDialog japaneseLevel={japaneseLevel} teachingMode={teachingMode} onTeachingModeChange={changeTeachingMode} initialTab={demoSettingsTab} updates={appUpdates} onCloudExport={createCloudData} readingStyle={IS_ANDROID_APP ? defaultReadingStyle : readingStyle} onReadingStyleChange={IS_ANDROID_APP ? setDefaultReadingStyle : setReadingStyle} onClose={() => setSettingsOpen(false)} onExport={exportLearningData} onRestore={async (file) => { const ready = await prepareBackupRestore(file); if (ready) setSettingsOpen(false) }} backupBusy={backupBusy} backupError={backupError} />}
+    {/* 原 {backupPreview && <div className="backup-backdrop" …}。安卓云端预览独立显示，保留本地备份原流程。 */}
+    {backupPreview && (IS_ANDROID_APP && activePage==='cloud' && backupPreview.summary
+      ? <CloudReview preview={backupPreview} busy={!!backupBusy} error={backupError} restore={restoreLearningData}
+          close={()=>{setBackupPreview(null);setBackupError('')}}
+          skip={()=>{
+            if(!window.confirm('只跳过本次备份，不修改本机。仍可从历史备份手动导入。'))return
+            const {config,key}=backupPreview.syncReview
+            try{
+              if(!acceptSnapshot(config,key))return setBackupError('待处理备份已变化，请关闭后重新核对。')
+              setBackupPreview(null);setBackupError('')
+            }catch{setBackupError('无法保存跳过记录，请重试。')}
+          }}>
+          {/* 旧合并预览留作对照 {backupPreview.summary.merge&&<MergeDetails summary={backupPreview.summary.merge} legacy={!backupPreview.extras?.syncV2}/>} */}
+        </CloudReview>
+      : <div className="backup-backdrop" role="presentation" onClick={() => { if (backupBusy !== 'restore') { setBackupPreview(null); setBackupError('') } }}><section className="backup-dialog" role="dialog" aria-modal="true" aria-labelledby="backup-dialog-title" onClick={(event) => event.stopPropagation()}>
       <button className="backup-close" type="button" disabled={backupBusy === 'restore'} onClick={() => { setBackupPreview(null); setBackupError('') }} aria-label="关闭备份预览"><X size={18} /></button>
-      <p className="eyebrow">RESTORE LOCAL DATA</p><h2 id="backup-dialog-title">确认恢复备份</h2>
+      <p className="eyebrow">RESTORE LOCAL DATA</p><h2 id="backup-dialog-title">{backupPreview.summary?'核对云端资料':'确认恢复备份'}</h2>
       <p className="backup-file-name">{backupPreview.file.name || 'UTA 备份文件'}</p>
-      {backupPreview.extras && <p className="backup-cloud-note">包含个人资料、头像和历史对话。{backupPreview.extras.ai?.api_key ? <strong role="alert">此备份包含 API Key，请妥善保管。</strong> : '不含 API Key；恢复后需重新填写 AI 密钥。'}</p>}
+      {backupPreview.extras && <p className="backup-cloud-note">包含个人资料、头像和历史对话。{backupPreview.extras.ai?.api_key ? <strong role="alert">此备份包含 API Key，请妥善保管。</strong> : '不含 API Key。仅整份覆盖后需重新填写 AI 密钥。'}</p>}
       {/* 原预览统一标记“含音频”；云目录明确说明音频与歌词按首下载。 */}
       {/* 原备份按单句计数；现在改为复习单元，旧实现保留：
       <dl className="backup-summary"><div><dt>备份时间</dt><dd>{new Date(backupPreview.manifest.createdAt).toLocaleString('zh-CN')}</dd></div><div><dt>导入歌曲</dt><dd>{backupPreview.manifest.songs.length} 首（{backupPreview.cloudCatalog?'歌词已包含，音频按首下载':'含音频'}）</dd></div><div><dt>读音修正</dt><dd>{Object.keys(backupPreview.manifest.progress.corrections).length} 处</dd></div><div><dt>待复习句</dt><dd>{backupPreview.manifest.progress.reviewItems.length} 句</dd></div><div><dt>文件大小</dt><dd>{(backupPreview.cloudFile?.size??backupPreview.file.size)/1048576 < .1 ? '< 0.1' : ((backupPreview.cloudFile?.size??backupPreview.file.size)/1048576).toFixed(1)} MB</dd></div></dl>
@@ -2717,11 +3018,20 @@ export default function App() {
       <dl className="backup-summary"><div><dt>备份时间</dt><dd>{new Date(backupPreview.manifest.createdAt).toLocaleString('zh-CN')}</dd></div><div><dt>导入歌曲</dt><dd>{backupPreview.manifest.songs.length} 首（{backupPreview.cloudCatalog?'歌词已包含，音频按首下载':'含音频'}）</dd></div><div><dt>读音修正</dt><dd>{Object.keys(backupPreview.manifest.progress.corrections).length} 处</dd></div><div><dt>复习单元</dt><dd>{backupPreview.manifest.progress.reviewItems.length} 个</dd></div><div><dt>文件大小</dt><dd>{(backupPreview.cloudFile?.size??backupPreview.file.size)/1048576 < .1 ? '< 0.1' : ((backupPreview.cloudFile?.size??backupPreview.file.size)/1048576).toFixed(1)} MB</dd></div></dl>
       {/* 原提示保留对照：<p className="backup-warning">恢复会替换当前浏览器中的网页导入歌曲和学习数据，包括已掌握句子、读音修正与复习清单。建议先导出当前数据。</p> */}
       {/* 中文说明：云端默认新增，已有歌曲ID相同则跳过；不按歌名猜测身份。 */}
-      <p className="backup-warning"><CircleAlert size={16} /> {backupPreview.cloudCatalog ? `默认只添加新歌，保留本机已有歌曲和全部学习记录。按歌曲编号识别，本次可添加 ${backupPreview.manifest.songs.filter(song => !localSongs.some(local => local.id === song.id)).length} 首；同一编号的已有歌曲不更新。个人资料与 AI 配置保持本机设置。` : '恢复会替换当前歌曲和学习数据，建议先导出当前数据。'}</p>
+      {/* <p className="backup-warning"><CircleAlert size={16} /> {backupPreview.cloudCatalog ? `默认只添加新歌，保留本机已有歌曲和全部学习记录。按歌曲编号识别，本次可添加 ${backupPreview.manifest.songs.filter(song => !localSongs.some(local => local.id === song.id)).length} 首；同一编号的已有歌曲不更新。个人资料与 AI 配置保持本机设置。` : '恢复会替换当前歌曲和学习数据，建议先导出当前数据。'}</p> */}
+      {backupPreview.summary?<div className="cloud-merge-summary">
+        <strong>可添加 {backupPreview.summary.added} 首新歌</strong>
+        <p>只添加新歌会保留本机进度、熟词和歌单。已匹配异号同曲 {backupPreview.summary.matched.length} 首，跳过待核对歌曲 {backupPreview.summary.blocked.length} 首。</p>
+        {backupPreview.summary.matched.map(x=><p key={x.id}>已匹配 · {x.title}</p>)}
+        {backupPreview.summary.blocked.map(x=><p key={x.id}>跳过 · {x.title} · {x.reason}</p>)}
+        {/* 旧合并预览留作对照 {backupPreview.summary.merge&&<MergeDetails summary={backupPreview.summary.merge} legacy={!backupPreview.extras?.syncV2}/>} */}
+        {backupPreview.summary.error&&<p role="alert">{backupPreview.summary.error}</p>}
+      </div>:<p className="backup-warning"><CircleAlert size={16}/>恢复会替换当前歌曲和学习数据，建议先导出当前数据。</p>}
       {backupError && <p className="library-backup-error" role="alert">{backupError}</p>}
       {/* 原操作：<div className="backup-dialog-actions"><button onClick={restoreLearningData}>覆盖当前数据并恢复</button></div> */}
+      {/* 原合并入口保留对照 {backupPreview.summary?.merge&&<button type="button" disabled={!!backupBusy} onClick={()=>restoreLearningData('merge')}>添加新歌并合并记录</button>} */}
       <div className="backup-dialog-actions"><button type="button" disabled={backupBusy === 'restore'} onClick={() => { setBackupPreview(null); setBackupError('') }}>取消</button>{backupPreview.cloudCatalog && <button type="button" disabled={backupBusy === 'restore'} onClick={() => restoreLearningData('replace')}>整份覆盖恢复…</button>}<button type="button" disabled={backupBusy === 'restore'} onClick={() => restoreLearningData('add')}>{backupBusy === 'restore' ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />}{backupBusy === 'restore' ? '正在处理…' : backupPreview.cloudCatalog ? '只添加新歌，保留本机记录' : '覆盖当前数据并恢复'}</button></div>
-    </section></div>}
+    </section></div>)}
 
     {importOpen && <div className="song-import-backdrop" role="presentation" onClick={closeImportDialog}>
       {/* 手机先选来源；原有的手机文件导入表单仍可直接使用。 */}
@@ -2837,3 +3147,17 @@ export default function App() {
 //         return readCloudSongAsset(blob,request.song)
 //     {cloudSongRequest&&<div className="line-editor-backdrop" onClick={()=>{if(!cloudSongBusy)setCloudSongRequest(null)}}><section className="line-editor cloud-song-download" role="dialog" aria-modal="true" aria-labelledby="cloud-song-download-title" onClick={event=>event.stopPropagation()}><header><h2 id="cloud-song-download-title">下载歌曲数据</h2></header><p>《{cloudSongRequest.song.title}》的封面和学习进度已恢复。是否下载这首歌的音频与歌词？约 {(cloudSongRequest.song.cloudAsset.size/1048576).toFixed(1)} MB。</p>{cloudSongBusy&&<p role="status">正在下载与校验…{cloudSongProgress}%</p>}{cloudSongError&&<p role="alert" className="line-editor-error">{cloudSongError}</p>}<footer><button type="button" disabled={cloudSongBusy} onClick={()=>setCloudSongRequest(null)}>取消</button><button type="button" disabled={cloudSongBusy} onClick={downloadRequestedCloudSong}>{cloudSongBusy?'下载中…':'确认下载'}</button></footer></section></div>}
 //       <dl className="backup-summary"><div><dt>备份时间</dt><dd>{new Date(backupPreview.manifest.createdAt).toLocaleString('zh-CN')}</dd></div><div><dt>导入歌曲</dt><dd>{backupPreview.manifest.songs.length} 首（{backupPreview.cloudCatalog?'音频与歌词按首下载':'含音频'}）</dd></div><div><dt>读音修正</dt><dd>{Object.keys(backupPreview.manifest.progress.corrections).length} 处</dd></div><div><dt>待复习句</dt><dd>{backupPreview.manifest.progress.reviewItems.length} 句</dd></div><div><dt>文件大小</dt><dd>{(backupPreview.cloudFile?.size??backupPreview.file.size)/1048576 < .1 ? '< 0.1' : ((backupPreview.cloudFile?.size??backupPreview.file.size)/1048576).toFixed(1)} MB</dd></div></dl>
+
+// 云端导歌不再提供双向合并，保留原详情供对照。
+// // 合并是独立动作，撤销数量始终可见，冲突说明可按需展开。
+// function MergeDetails({summary,legacy}){
+//   const {learned,removed,words,lists,removedWords,removedLists,removedMembers,conflicts}=summary
+//   return <>
+//     <strong>选择合并后</strong>
+//     <p>已有歌曲新增掌握 {learned} 句，取消掌握 {removed} 句。合并后共 {words} 个熟词、{lists} 个歌单。</p>
+//     {legacy?<p>旧快照仅补充掌握进度，保留本机熟词和歌单。</p>:
+//       <p>移出 {removedWords} 个熟词，删除 {removedLists} 个歌单，从歌单移出 {removedMembers} 首歌。不会删除歌曲。</p>}
+//     {conflicts.length>0&&<details><summary>查看 {conflicts.length} 项冲突处理</summary>
+//       {conflicts.map((message,i)=><p key={i}>{message}</p>)}</details>}
+//   </>
+// }

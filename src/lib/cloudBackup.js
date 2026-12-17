@@ -1,5 +1,7 @@
+import {validateMerge} from './cloudMerge.js'
 import { inspectLearningBackup } from './learningBackup.js'
 import { pendingCloudSongs } from './cloudSongBackup.js'
+import { isValidCloudRecentSongIds } from './recentSongs.js'
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true})
 const signature=encoder.encode('UTA-CLOUD-BACKUP\n')
 const MAX_HEADER=16*1024*1024
@@ -8,6 +10,11 @@ const MAX_HEADER=16*1024*1024
 export function createCloudBackup(core,extras,avatar=null) {
   // 版本3要求完整非音频目录；拒绝意外把含音频核心当作新格式上传。
   if(extras.catalog?.version!==2)throw new Error('请使用当前版本重新生成云备份。')
+  if(extras.recent!=null&&(typeof extras.recent!=='object'||Array.isArray(extras.recent)))throw new Error('最近学习记录格式无效。')
+  for(const field of ['learn','sing']){const value=extras.recent?.[field];if(value!=null&&(typeof value!=='string'||value.length>128))throw new Error('最近学习记录格式无效。')}
+  if(extras.recent?.songs!=null&&!isValidCloudRecentSongIds(extras.recent.songs))throw new Error('最近学习记录格式无效。')
+  // 可选扩展放在 v3 头部，旧版仍可单独读取原歌曲目录与核心。
+  if(extras.syncV2!==undefined)validateMerge(extras.syncV2)
   const metadata=encoder.encode(JSON.stringify({createdAt:new Date().toISOString(),coreSize:core.size,avatarSize:avatar?.size||0,avatarType:avatar?.type||'',...extras,version:3}))
   if(metadata.length>MAX_HEADER) throw new Error('对话等资料过大，请先删除不需要的历史对话。')
   const length=new Uint8Array(4);new DataView(length.buffer).setUint32(0,metadata.length,true)
@@ -29,11 +36,15 @@ export async function inspectCloudBackup(file) {
   if(extras.profile.avatarCrop){const crop=extras.profile.avatarCrop;if(![crop.width,crop.height,crop.zoom,crop.x,crop.y].every(Number.isFinite)||crop.width<=0||crop.height<=0||crop.width*crop.height>40000000||crop.zoom<1||crop.zoom>3||crop.x<0||crop.x>1||crop.y<0||crop.y>1)throw new Error('头像裁剪资料无效。')}
   if(!Array.isArray(extras.chats)||extras.chats.some(chat=>!chat||typeof chat.id!=='string'||typeof chat.title!=='string'||typeof chat.songId!=='string'||typeof chat.songTitle!=='string'||!Number.isFinite(chat.updatedAt)||!chat.context||typeof chat.context!=='object'||!Array.isArray(chat.messages)||chat.messages.some(m=>!['user','assistant'].includes(m.role)||typeof m.content!=='string'||m.content.length>20000))||new Set(extras.chats.map(c=>c.id)).size!==extras.chats.length) throw new Error('对话记录格式无效。')
   if(extras.ai&&(typeof extras.ai!=='object'||Array.isArray(extras.ai)||typeof extras.ai.base_url!=='string'||typeof extras.ai.model!=='string'||(extras.ai.api_key!=null&&typeof extras.ai.api_key!=='string'))) throw new Error('AI 配置格式无效。')
+  if(extras.recent!=null&&(typeof extras.recent!=='object'||Array.isArray(extras.recent))) throw new Error('最近学习记录格式无效。')
+  for(const field of ['learn','sing']){const value=extras.recent?.[field];if(value!=null&&(typeof value!=='string'||value.length>128)) throw new Error('最近学习记录格式无效。')}
+  if(extras.recent?.songs!=null&&!isValidCloudRecentSongIds(extras.recent.songs)) throw new Error('最近学习记录格式无效。')
   if(extras.chats.some(chat=>chat.messages.some(message=>message.sources!=null&&(!Array.isArray(message.sources)||message.sources.some(source=>!source||typeof source.title!=='string'||typeof source.url!=='string'||!/^https?:\/\//i.test(source.url))))))throw new Error('对话来源链接格式无效。')
   const core=file.slice(start,start+extras.coreSize)
   const inspection=await inspectLearningBackup(core)
   // 核心只保存学习记录；目录已经包含完整歌词，音频随后按需下载。
   const catalogSongs=extras.catalog?pendingCloudSongs(extras.catalog,file.webDavOrigin||''):null
+  if(extras.syncV2!==undefined)validateMerge(extras.syncV2,catalogSongs,inspection.manifest.progress)
   if(catalogSongs&&inspection.manifest.songs.length)throw new Error('云目录备份不能同时包含完整歌曲。')
   return {...inspection,manifest:catalogSongs?{...inspection.manifest,songs:catalogSongs}:inspection.manifest,
     cloudCatalog:Boolean(catalogSongs),cloudFile:file,extras,avatar:extras.avatarSize?file.slice(start+extras.coreSize,file.size,extras.avatarType):null}

@@ -319,6 +319,37 @@ test('学习播放器直接切换模式并显示三横线选歌入口',async()=>
   assert.match(continuous,/aria-label="快捷选歌"/)
 })
 
+// 跟读设置与播放器使用同一个状态源，停顿中播放键变为停止，时间戳调试隐藏入口。
+test('跟读面板默认数值、停顿反馈与计时调试入口互斥',async()=>{
+  const Player=(await server.ssrLoadModule('/src/components/AndroidStudyPlayer.jsx')).default
+  const Panel=(await server.ssrLoadModule('/src/components/StudyRepeatPanel.jsx')).default
+  const {StudyTransport}=await import('../src/lib/studyTransport.js')
+  const song={lines:[{id:0,start:1},{id:3,start:3}]}
+  let clock=0
+  const transport=new StudyTransport({now:()=>clock})
+  transport.configure({enabled:true,song})
+  const render=(props={})=>renderToStaticMarkup(createElement(Player,{transport,song,rate:1,...props}))
+  assert.match(render(),/aria-label="循环跟读" aria-pressed="false"/)
+  assert.doesNotMatch(render({timestampEditing:true}),/aria-label="循环跟读"/)
+  const controls=renderToStaticMarkup(createElement(Panel,{transport}))
+  assert.match(controls,/aria-pressed="true">3遍/)
+  assert.match(controls,/aria-pressed="true">2秒/)
+  // 两个自定义入口替代 10 遍和 5 秒，旧值进入面板仍可编辑。
+  assert.equal((controls.match(/>自定义<\/button>/g)||[]).length,2)
+  assert.doesNotMatch(controls,/>10遍<|>5秒</)
+  transport.setRepeat({count:10,gap:5})
+  const previous=renderToStaticMarkup(createElement(Panel,{transport}))
+  assert.match(previous,/aria-label="自定义循环次数"[^>]+value="10"/)
+  assert.match(previous,/aria-label="自定义句间停顿"[^>]+value="5"/)
+  transport.setRepeat({count:3,gap:2})
+  transport.playLine(0)
+  assert.match(render(),/第 1 \/ 3 遍/)
+  clock=2200
+  transport.tick()
+  assert.match(render(),/2 秒后播放第 2 遍/)
+  assert.match(render(),/aria-label="停止本轮跟读"/)
+})
+
 // 来源、字典、括号及人工读音先确定优先级，再映射汉字显示；保存数据不可被显示层改写。
 test('所有来源最终只在汉字上显示假名，来源和人工读音仍优先',async()=>{
   const Reading=(await server.ssrLoadModule('/src/components/ReadingLyric.jsx')).default

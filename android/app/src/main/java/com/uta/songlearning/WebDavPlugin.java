@@ -100,11 +100,15 @@ public class WebDavPlugin extends Plugin {
     });}
     @PluginMethod public void download(PluginCall call) {run(call,()->{
         String id=UUID.randomUUID().toString();File target=File.createTempFile("uta-webdav-",".part",getContext().getCacheDir());
+        // 返回 GET 实际版本，不能用另一次目录请求的版本代替。
+        String tag;
         try(Response response=client.newCall(request(call,"GET",null,false).build()).execute()) {
+            tag=response.header("ETag");
             check(response);if(response.body().contentLength()>LIMIT)throw new IOException("备份超过支持的大小（500 MB）。");
             try(InputStream input=response.body().byteStream();FileOutputStream output=new FileOutputStream(target)) {byte[] bytes=new byte[65536];int count;long size=0;while((count=input.read(bytes))!=-1){size+=count;if(size>LIMIT)throw new IOException("备份超过支持的大小（500 MB）。");output.write(bytes,0,count);}}
         } catch(Exception failure){target.delete();throw failure;}
-        files.put(id,target);JSObject result=new JSObject();result.put("id",id);result.put("size",target.length());return result;
+        // 旧返回不包含版本，现将其一并传给前端。
+        files.put(id,target);JSObject result=new JSObject();result.put("etag",tag==null?"":tag);result.put("id",id);result.put("size",target.length());return result;
     });}
     // 旧实现保留供对照：getLong 只接受 Long，小于 2 GB 的 JSON 整数实际是 Integer，导致每块都从 0 读取。
     // @PluginMethod public void read(PluginCall call) {run(call,()->{File target=file(call);long offset=call.getLong("offset",0L);if(offset<0||offset>target.length())throw new IOException("读取位置无效。");byte[] bytes=new byte[(int)Math.min(256*1024,target.length()-offset)];try(RandomAccessFile input=new RandomAccessFile(target,"r")){input.seek(offset);input.readFully(bytes);}JSObject result=new JSObject();result.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));return result;});}
@@ -112,6 +116,34 @@ public class WebDavPlugin extends Plugin {
     @PluginMethod public void read(PluginCall call) {run(call,()->{byte[] bytes=WebDavFileChunks.read(file(call),call.getData().opt("offset"));JSObject result=new JSObject();result.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));return result;});}
     @PluginMethod public void release(PluginCall call) {run(call,()->{File target=files.remove(call.getString("id",""));if(target!=null)target.delete();return new JSObject();});}
     // 只用于清理本轮自动创建的测试备份，产品界面不提供删除用户云文件操作。
+    // 仅允许本安装格式的快照。再次以版本条件读取原始字节并核验摘要，禁止降级为无条件删除。
+    @PluginMethod public void pruneSnapshot(PluginCall call){run(call,()->{
+        String owner=call.getString("owner",""),name=call.getString("name","");
+        String tag=call.getString("etag",""),sha=call.getString("sha256","");
+        if(!owner.matches("a[0-9a-f]{32}")||!name.matches("UTA-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-"+owner+"-[0-9a-f]{8}\\.uta-backup")
+            ||!tag.matches("\"[\\x21\\x23-\\x7e]{1,200}\"")||!sha.matches("[0-9a-f]{64}"))
+            throw new IOException("该备份不允许清理。");
+        Request read=request(call,"GET",null,false).header("If-Match",tag).build();
+        try(Response response=client.newCall(read).execute()){
+            if(response.code()!=200||!tag.equals(response.header("ETag")))throw new IOException("备份版本有变化，已停止清理。");
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            try(InputStream input=response.body().byteStream()){
+                byte[] bytes=new byte[65536];int count;long total=0;
+                while((count=input.read(bytes))!=-1){
+                    if((total+=count)>LIMIT)throw new IOException("备份大小异常。");
+                    digest.update(bytes,0,count);
+                }
+            }
+            StringBuilder hex=new StringBuilder();
+            for(byte value:digest.digest())hex.append(String.format(Locale.ROOT,"%02x",value&255));
+            if(!sha.equals(hex.toString()))throw new IOException("备份内容有变化，已停止清理。");
+        }
+        Request delete=request(call,"DELETE",null,false).header("If-Match",tag).build();
+        try(Response response=client.newCall(delete).execute()){
+            if(response.code()!=200&&response.code()!=204)throw new IOException("云端未确认清理，请刷新目录。");
+        }
+        return new JSObject();
+    });}
     @PluginMethod public void deleteTest(PluginCall call) {run(call,()->{if(!call.getString("name","").startsWith("_uta-test-"))throw new IOException("仅可清理 UTA 临时测试文件。");try(Response response=client.newCall(request(call,"DELETE",null,false).build()).execute()){check(response);}return new JSObject();});}
     @Override protected void handleOnDestroy(){worker.shutdownNow();for(File file:files.values())file.delete();files.clear();super.handleOnDestroy();}
 }
