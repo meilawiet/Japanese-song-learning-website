@@ -6,12 +6,26 @@
   },
   "android": {
     "branch": "android-dev",
-    "reviewedCommit": "08a893eee46955964708f8a4d3b398471bef8bba"
+    "reviewedCommit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5"
   },
   "windows": {
     "branch": "Windows-exe",
     "reviewedCommit": "61a0c48572b53abea13d51da1da4487ee5de1544"
   },
   "evidence": "source-review",
-  "crossDeviceAcceptance": "pending"
+  "crossDeviceAcceptance": "pending",
+  "optionalExtensions": {
+    "syncV2": {
+      "version": 1,
+      "android": "local-tested",
+      "windows": "waiting",
+      "spec": "tasks/S2.md"
+    },
+    "history": {
+      "version": 1,
+      "android": "local-tested",
+      "windows": "waiting",
+      "spec": "tasks/S3.md"
+    }
+  }
 }

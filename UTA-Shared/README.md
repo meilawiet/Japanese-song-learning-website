@@ -2,6 +2,8 @@
 
 这里是同一个仓库内的跨端交接区。先看 [交接状态](handoff.json)，再看 [开发顺序](ROADMAP.md) 和 [协议基线](PROTOCOL.md)。两个客户端可以独立发版。
 
+[S1 接入步骤及验收](tasks/S1.md) · [S2 合并协议及验收](tasks/S2.md) · [S3 可靠性与多设备](tasks/S3.md) · 安卓开发版已通过本地测试，Windows 依次接入 S1、S2、S3。
+
 ## 给 Windows 端 Codex
 
 在 Windows-exe 工作区打开本页，按 [交接规则](AGENTS.md) 处理所有已就绪的任务。直接读取共享分支最新提交，不需要用户转发文件。客户端可运行以下只读检索命令，fetch 只更新本地远程引用。
