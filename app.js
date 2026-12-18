@@ -73,6 +73,45 @@ reading.onclick = () => {
   $('#jp').innerHTML=[kana,'<ruby>君が持ってきた漫画<rt>kimi ga motte kita manga</rt></ruby>','君が持ってきた漫画'][mode];
 };
 
+// Every screenshot starts with an embedded preview. Never discard it on a failed request.
+const previewImages = [...document.querySelectorAll('.shot img[data-full]')];
+const jobs = new Map();
+function upgrade(image) {
+  if (image.dataset.ready || jobs.has(image)) return;
+  const job = (async () => {
+    for (const delay of [0,1000,4000]) {
+      if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+      const full = new Image();
+      full.src = image.dataset.full + (delay ? '?retry='+delay : '');
+      try {
+        await full.decode();
+        image.src = full.src;
+        image.dataset.ready = 'true';
+        if (viewer.open && captures[active].querySelector('img')===image) large.src=full.src;
+        return;
+      } catch {
+        // Keep the embedded preview in both the page and the viewer.
+      }
+    }
+  })();
+  jobs.set(image,job);
+  job.finally(()=>jobs.delete(image));
+}
+if ('IntersectionObserver' in window) {
+  const observer = new IntersectionObserver(entries=>{
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        observer.unobserve(entry.target);
+        upgrade(entry.target);
+      }
+    }
+  },{rootMargin:'180px'});
+  previewImages.forEach(img=>observer.observe(img));
+}
+window.addEventListener('online',()=>{
+  previewImages.filter(img=>img.getClientRects().length).forEach(upgrade);
+});
+
 const tabs = [...document.querySelectorAll('[data-view]')];
 const utaShots = [...document.querySelectorAll('[data-image]')];
 let captures = utaShots;
@@ -81,13 +120,17 @@ const large = $('#large');
 let active = 0;
 function showShot(id) {
   for (const button of tabs) button.setAttribute('aria-pressed',String(button.dataset.view===id));
-  for (const item of document.querySelectorAll('.winframe .shot')) item.hidden=item.dataset.image!==id;
+  for (const item of document.querySelectorAll('.winframe .shot')) {
+    item.hidden=item.dataset.image!==id;
+    if (!item.hidden) upgrade(item.querySelector('img'));
+  }
 }
 for (const button of tabs) button.onclick=()=>showShot(button.dataset.view);
 function showLarge(i) {
   active=(i+captures.length)%captures.length;
   const image = captures[active].querySelector('img');
   large.src=image.src;
+  upgrade(image);
   large.alt=image.alt;
   $('#viewer-title').textContent=image.alt;
   $('#number').textContent=(active+1)+' / '+captures.length;
