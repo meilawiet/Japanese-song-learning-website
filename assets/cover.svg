@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+<defs>
+<linearGradient id="sun" x2="0" y2="1"><stop stop-color="#677bbf"/><stop offset=".37" stop-color="#eaa1ba"/><stop offset=".62" stop-color="#ffd599"/><stop offset="1" stop-color="#ff9a82"/></linearGradient>
+<filter id="paper"><feTurbulence baseFrequency=".52" numOctaves="3"/></filter>
+</defs>
+<rect width="300" height="300" fill="url(#sun)"/>
+<circle cx="185" cy="155" r="53" fill="#fff7d3"/>
+<path fill="#ffe2cd" opacity=".58" d="M0 67l70 4 53 8-45-1-78-2M300 82l-70 12-88 4 78 1 80-7M0 131l69 3 110 1-91 4-88-1"/>
+<path fill="#bd889e" d="M0 180l41-17 24 12 17-4 33 13 38-8 28 9 35-18 30 6 24-18 30-3v44H0"/>
+<path fill="#6f6290" d="M0 160l92 23 23 8 10 4-125 7m300-29l-46 4-57 18 103 1"/>
+<path stroke="#fff2bd" stroke-width="3" d="M155 198h65m-84 5h59m-31 6h58m-75 6h48m-27 6h31m-20 6h40"/>
+<path fill="#3d3a60" d="M0 215l23 1 14 6 13-3 16 4 19 2 16 8 38 3 49 9 22-2 37-11 20-6 33-13v87H0"/>
+<g stroke="#302d49" fill="none"><path stroke-width="7" d="M62 270L69 22m-28 32l54 3M47 74l44 2"/><path stroke-width="2" d="M-2 29Q33 45 49 53Q154 93 302 21M-2 20Q24 46 88 55Q183 100 303 47M-3 50Q32 74 52 74Q140 119 301 74M-3 57Q34 72 85 75Q169 125 301 81"/><path stroke-width="4" d="M49 55v-9m39 11v-9M53 77v-9m31 8v-7"/></g>
+<path fill="#262740" d="M0 254l72-4 33 15 55-1 32-10 36-1 72-24v71H0"/>
+<rect width="300" height="300" filter="url(#paper)" opacity=".13"/>
+</svg>

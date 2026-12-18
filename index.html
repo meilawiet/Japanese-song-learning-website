@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#323d58">
+<title>UTA · 用喜欢的歌，一句句学日语</title>
+<meta name="description" content="UTA 日语歌曲学习工具。导入自己的歌曲，查看假名和罗马音，慢放、循环、跟唱。下载 Windows 桌面版和 Android 安卓版。">
+<link rel="icon" href="assets/uta.png">
+<link rel="preload" href="assets/station.png" as="image">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+<symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M1 1h10.5v10.5H1zM12.9 1h10.4v10.5H12.9zM1 12.9h10.5v10.4H1zm11.9 0h10.4v10.4H12.9z"/></symbol>
+<symbol id="android" viewBox="0 0 24 24"><path d="m7 7-2-3m12 3 2-3" stroke-width="1.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M0 18a12 12 0 0 1 24 0zm5.2-5.1a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0m11.4 0a1.1 1.1 0 1 0 2.2 0 1.1 1.1 0 1 0-2.2 0"/></symbol>
+<symbol id="git" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.2.8-.6v-2.3c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.7.4-1.2.8-1.5-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11 11 0 0 1 5.9 0c2.2-1.5 3.2-1.2 3.2-1.2.7 1.6.3 2.8.2 3.1.7.8 1.2 1.8 1.2 3.1 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.2c0 .4.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></symbol>
+<symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 4.5Q6 2 8.2 3.2L21 10.9q1.9 1.1 0 2.2L8.2 20.8Q6 22 6 19.5Z"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4.5" d="M8 5v14m8-14v14"/></symbol>
+<symbol id="loop" viewBox="0 0 24 24"><path d="M16 2l3 3-3 3m3-3H7a5 5 0 0 0-5 5v3m6 9-3-3 3-3m-3 3h12a5 5 0 0 0 5-5v-3"/></symbol>
+<symbol id="arr" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M3 7h18M3 16h18"/></symbol>
+</svg>
+<div class="sky" id="top">
+<header class="wrap">
+<a class="brand" href="#top"><img src="assets/uta.png" width="42" height="42" alt="">UTA</a>
+<nav id="nav" aria-label="主导航"><a href="#features">功能介绍</a><a href="#download">下载与安装</a><a href="#other">其他软件</a><a href="#faq">常见问题</a></nav>
+<a href="https://github.com/meilawiet/Japanese-song-learning-website" class="github" target="_blank" rel="noopener"><svg><use href="#git"/></svg>GitHub<svg><use href="#out"/></svg></a>
+<button class="menu" aria-label="切换导航" aria-expanded="false" aria-controls="nav"><svg><use href="#menu"/></svg></button>
+</header>
+<main class="hero wrap">
+<div class="intro">
+<div class="tag"><svg viewBox="0 0 48 26"><path d="M2 11v4m5-8v12m5-16v20m5-15v10m5-7v4m5-11v18m5-21v24m5-18v12m5-9v6m5-4v2" stroke-width="2.5"/></svg>日语歌曲学习工具</div>
+<h1>用喜欢的歌，<br>一句句<span>学日语<svg viewBox="0 0 220 16" preserveAspectRatio="none" aria-hidden="true"><path d="M2 13Q78 -5 196 4Q218 6 219 9Q97 4 10 16Z" fill="currentColor" stroke="none"/></svg></span></h1>
+<p>导入自己的歌，看假名和罗马音，逐句跟读。<br>难唱的地方慢放几遍，再跟着原唱唱完整首。</p>
+<div class="quick">
+<div><a class="cta" data-os="win" href="https://github.com/meilawiet/Japanese-song-learning-website/releases/download/windows-v1.4.2/UTA-1.4.2-Windows-x64.zip"><svg><use href="#windows"/></svg>下载 Windows 版</a><small data-info="win">v1.4.2　·　ZIP　·　511.4 MB</small></div>
+<div><a class="cta" data-os="apk" href="https://github.com/meilawiet/Japanese-song-learning-website/releases/download/v2.2.0/UTA-Android-2.2.0.apk"><svg><use href="#android"/></svg>下载安卓版</a><small data-info="apk">v2.2.0　·　APK　·　32.1 MB</small></div>
+</div>
+</div>
+<section class="player" aria-label="花の塔首句试听">
+<audio id="sound" preload="metadata" src="assets/hana.wav"></audio>
+<div class="song">
+<div class="art"><i></i><img width="68" height="68" src="assets/cover.svg" alt=""></div>
+<div><h2 lang="ja">花の塔</h2><p>さユり · 首句试听</p></div>
+<button id="reading" title="切换假名、罗马音或原文">假名<svg viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4"/></svg></button>
+</div>
+<div class="words" aria-live="polite">
+<div id="jp" lang="ja"><ruby>君<rt>きみ</rt></ruby>が<ruby>持<rt>も</rt></ruby>ってきた<ruby>漫画<rt>まんが</rt></ruby></div>
+<p id="cn">你带来的漫画</p>
+</div>
+<div class="seek"><time id="now">0:00.0</time><input type="range" id="bar" min="0" max="2.335" value="0" step=".01" aria-label="试听进度"><time>0:02.3</time></div>
+<div class="controls">
+<button id="repeat" title="单句循环" aria-label="单句循环" aria-pressed="false"><svg><use href="#loop"/></svg></button>
+<button id="restart" aria-label="从头重播" title="从头重播"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg></button>
+<button id="toggle" aria-label="播放"><svg><use href="#play"/></svg></button>
+<button id="translation" title="隐藏译文" aria-label="显示译文" aria-pressed="true">译</button>
+<button id="rate" aria-label="切换播放速度" title="切换播放速度">1.0×</button>
+</div>
+</section>
+</main>
+<a class="more" href="#features" aria-label="向下查看功能"><svg><use href="#arr"/></svg></a>
+</div>
+<section class="wrap area" id="features">
+<div class="heading"><span>功能介绍</span><h2>电脑上精听，手机上跟唱</h2></div>
+<div class="screens">
+<article class="win"><div class="description"><div class="os"><svg><use href="#windows"/></svg><h3>Windows 桌面版</h3></div>
+<ul>
+<li><b>批量整理歌单</b>一次导入多首歌，自动配对本地 LRC 歌词。逐行校对时间轴、译文和读音。</li>
+<li><b>边听边查词</b>点一个词就能查看日中词典释义。遇到特殊唱法，可以单独修改读音。</li>
+<li><b>选一段反复听</b>选中第一句，按住 Ctrl 点击最后一句。设好速度与间隔，听一遍，自己读，再听原唱。</li>
+</ul></div>
+<div class="preview"><div class="winframe"><button class="shot" data-image="sing" aria-label="放大Windows端跟唱练习截图"><img alt="Windows 版 · 跟唱练习" src="assets/sing.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><button hidden class="shot" data-image="read" aria-label="放大Windows端逐句学习截图"><img alt="Windows 版 · 逐句学习" src="assets/read.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><button hidden class="shot" data-image="study" aria-label="放大Windows端点词查义截图"><img alt="Windows 版 · 点词查义" src="assets/study.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><button hidden class="shot" data-image="loop" aria-label="放大Windows端选段循环截图"><img alt="Windows 版 · 选段循环" src="assets/loop.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button></div><div class="views" role="group" aria-label="切换 Windows 版截图"><button data-view="sing" aria-pressed="true">跟唱练习</button><button data-view="read" aria-pressed="false">逐句学习</button><button data-view="study" aria-pressed="false">点词查义</button><button data-view="loop" aria-pressed="false">选段循环</button></div></div></article>
+<article class="apk"><div class="description">
+<div class="os"><svg><use href="#android"/></svg><h3>Android 安卓版</h3></div>
+<ul>
+<li><b>随时开始跟唱</b>从手机导入音频和歌词，点一句就能跟着唱。还没准备好音频，也可以先读歌词。</li>
+<li><b>按自己的节奏跟读</b>难唱的地方可以单句或选段循环，设置 2–99 遍重复和最长 60 秒的跟读停顿。</li>
+<li><b>带着歌单出门</b>用自定义歌单整理歌曲，在「我的」里翻看收藏、熟词本和播放历史。</li>
+</ul></div>
+<div class="phones"><div><button class="shot" data-image="android-home" aria-label="放大安卓端学习首页截图"><img alt="安卓版 · 学习首页" src="assets/android-home.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><span>学习首页</span></div><div><button class="shot" data-image="android-read" aria-label="放大安卓端逐句学习截图"><img alt="安卓版 · 逐句学习" src="assets/android-read.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><span>逐句学习</span></div><div><button class="shot" data-image="android-loop" aria-label="放大安卓端循环跟读截图"><img alt="安卓版 · 循环跟读" src="assets/android-loop.png" loading="lazy"><svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg></button><span>循环跟读</span></div></div></article>
+</div>
+</section>
+<section id="download" class="area">
+<div class="wrap">
+<div class="heading"><span>下载与安装</span><h2>选择你的设备</h2></div>
+<div class="pair">
+<article class="win"><div class="os"><svg><use href="#windows"/></svg><h3>Windows 10 / 11 <small>x64</small></h3></div>
+<p>完整解压 ZIP 压缩包，双击其中的 <b>UTA.exe</b> 即可启动。请保留同目录下的其他文件。</p>
+<a class="cta" data-os="win" href="https://github.com/meilawiet/Japanese-song-learning-website/releases/download/windows-v1.4.2/UTA-1.4.2-Windows-x64.zip"><svg><use href="#down"/></svg>下载 Windows 完整包</a>
+<div class="meta"><small data-info="win">v1.4.2　·　ZIP　·　511.4 MB</small><a href="https://gitee.com/mzh18392597195/uta-windows/releases" target="_blank" rel="noopener">Gitee 发布页 ↗</a></div>
+</article>
+<article class="apk"><div class="os"><svg><use href="#android"/></svg><h3>Android 7.0 及以上</h3></div>
+<p>在手机上打开下载好的 APK，按系统提示安装。如果系统询问，请先核对下载来源。</p>
+<a class="cta" data-os="apk" href="https://github.com/meilawiet/Japanese-song-learning-website/releases/download/v2.2.0/UTA-Android-2.2.0.apk"><svg><use href="#down"/></svg>下载安卓安装包</a>
+<div class="meta"><small data-info="apk">v2.2.0　·　APK　·　32.1 MB</small><a href="https://gitee.com/git277992790/UTA/releases" target="_blank" rel="noopener">Gitee 发布页 ↗</a></div>
+</article>
+</div>
+<a href="https://github.com/meilawiet/Japanese-song-learning-website/releases" class="releases" target="_blank" rel="noopener">查看全部版本和更新记录 <svg><use href="#out"/></svg></a>
+</div>
+</section>
+<section id="other" class="area" aria-labelledby="momo-title">
+  <div class="wrap momo">
+    <div class="momo-top">
+      <span>其他软件</span>
+      <a href="https://github.com/KronosOceanus/momo_uta" target="_blank" rel="noopener">桃歌 GitHub <svg><use href="#out"/></svg></a>
+    </div>
+    <h2 id="momo-title"><a href="https://kronosoceanus.github.io/momo_uta/" target="_blank" rel="noopener">桃歌 <small>momo uta</small></a></h2>
+    <p>想在 Mac 上练日语歌？可以试试 KronosOceanus 开发的桃歌，它也有 Windows 版。</p>
+    <p>跟着假名和罗马音逐句练唱，原调太高就降几个半音。歌词跟不上节拍时，还能对照波形调整每一句的时间。</p>
+    <figure>
+      <button class="shot" id="momo-shot" aria-label="放大桃歌主界面截图">
+        <img src="assets/momo-play.webp" alt="桃歌 · 曲库、逐句歌词与罗马音" width="2558" height="1639" loading="lazy">
+        <svg class="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg>
+      </button>
+      <figcaption>
+        <a class="momo-download" href="https://kronosoceanus.github.io/momo_uta/#download" target="_blank" rel="noopener">下载 macOS 版 <svg><use href="#out"/></svg></a>
+        <a class="momo-download" href="https://kronosoceanus.github.io/momo_uta/#windows" target="_blank" rel="noopener">下载 Windows 版 <svg><use href="#out"/></svg></a>
+        <a class="momo-source" href="https://kronosoceanus.github.io/momo_uta/" target="_blank" rel="noopener">截图来自桃歌官网 <svg><use href="#out"/></svg></a>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+<section class="wrap area" id="faq">
+<div class="heading"><span>常见问题</span><h2>开始之前</h2></div>
+<div class="questions">
+<details><summary>UTA 自带歌曲吗？</summary><p>UTA 不附带商业歌曲。请导入你有权使用的音频和歌词。建议准备带时间戳的 LRC 文件，方便逐句播放。首页仅试听《花の塔》的第一句，应用内需要自行导入这首歌。</p></details>
+<details><summary>离线也能学习吗？需要配置 AI 吗？</summary><p>导入到本机后，播放、日语自动注音和查看学习记录都可以离线使用，无需配置 AI。联网搜索、云同步和 AI 解析需要网络。AI 功能需要自行配置服务，调用可能产生费用。</p></details>
+<details><summary>怎么把电脑里的歌传到手机上？</summary><p>在两端配置同一个 WebDAV 云目录。在 Windows 的「设置 → 数据管理 → 跨端互通」上传歌曲，再到安卓的「我的 → 云同步」检查新歌。选择只添加新歌可以保留本机已有的学习记录。</p></details>
+<details><summary>已经安装过 UTA，怎么更新？</summary><p>打开应用的「关于」页面检查更新。Windows 用户也可以在发布记录里选择与当前版本对应的增量包。手动换版本前，建议先备份歌曲和学习记录。</p></details>
+</div>
+</section>
+<footer class="wrap"><a class="brand" href="#top"><img src="assets/uta.png" width="32" height="32" loading="lazy" alt="">UTA</a><a href="https://github.com/meilawiet/Japanese-song-learning-website" rel="noopener" target="_blank">GitHub ↗</a><a href="https://github.com/meilawiet/Japanese-song-learning-website/issues" target="_blank" rel="noopener">反馈问题 ↗</a><a href="#top">回到顶部 ↑</a></footer>
+<dialog id="viewer" aria-labelledby="viewer-title"><div class="viewer-head"><b id="viewer-title"></b><button aria-label="关闭截图" class="close">×</button></div><div class="full"><img id="large" alt=""></div><div class="viewer-nav"><button aria-label="上一张">← 上一张</button><span id="number"></span><button aria-label="下一张">下一张 →</button></div></dialog>
+</body></html>
