@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-17",
+  "updatedOn": "2026-12-21",
   "reminderThreshold": 10,
   "policy": {
     "reminderPresentation": "达到10项待发布内容时，发版提醒必须同时逐项展示当前全部verified条目的名称和简要说明；不包含released或cancelled条目。",
@@ -35,11 +35,11 @@
     "branch": "android-dev"
   },
   "currentLocalInstall": {
-    "version": "2.1.4",
-    "versionCode": 35,
-    "sha256": "cbff0584d204770fc0cd77dd761da9e38436c3176cd369e2ce6083c360d30f3e",
+    "version": "2.2.0",
+    "versionCode": 36,
+    "sha256": "7507f894de9288bfbcd54591431ae16eb00bee7bda8ec587986c7d4c87cca9f9",
     "published": false,
-    "basedOnCommit": "08a893e",
+    "basedOnCommit": "75172f3",
     "branch": "android-dev"
   },
   "reminder": {
@@ -48,6 +48,150 @@
     "userDecision": "用户明确授权 2.2.0 双平台发布、源码推送及共享文档更新，全部核验通过，结转本批 10 项。"
   },
   "items": [
+    {
+      "id": "FEAT-20261221-124",
+      "type": "feature",
+      "title": "「我的 → 音乐」新增三张学习进度自动歌单",
+      "summary": "按当前歌词掌握情况实时归入已掌握、学习中或未开始。支持独立搜索、排序和单曲操作，自动歌单只读，不占自定义名额，不进入云快照。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "Node 全量测试覆盖分类与撤销、封面、存储隔离、入口和详情搜索排序。安卓前端构建及 Git 差异检查通过。本项未做浏览器、真机或 APK 验证。"
+      ],
+      "files": [
+        "src/lib/songLibrary.js",
+        "src/App.jsx",
+        "src/android-ui/AndroidMine.jsx",
+        "src/android-ui/mine.css",
+        "src/components/AndroidSongLibrary.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/songLibrary.test.mjs",
+        "tests/androidMine.test.mjs",
+        "README.md"
+      ]
+    },
+    {
+      "id": "FIX-20261221-123",
+      "type": "fix",
+      "title": "修复「我的」页无法横滑返回「学习」页",
+      "summary": "限制「我的」内层滚动容器横向溢出并声明 touch-action: pan-y pinch-zoom，保留纵向滚动与缩放，使音乐和熟词本页签均可顺畅右滑返回学习首页。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "16 项相关回归测试（homeSwipe + androidMine）全部通过，原签名打包与三星机主覆盖冷启动通过。"
+      ],
+      "files": [
+        "src/android-ui/mine.css",
+        "tests/androidMine.test.mjs"
+      ]
+    },
+    {
+      "id": "FEAT-20261221-122",
+      "type": "feature",
+      "title": "歌曲页一键标记全部掌握",
+      "summary": "在歌曲学习页点击「已掌握句数」入口即可将整首歌的所有歌词一键标记为已掌握，并附带 7 秒撤销提示；已全部掌握时幂等提示，避免误清。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "502 项 Node 回归测试全部通过（含 studyStats.test.mjs 标记全部掌握与幂等专项），安卓前端与原生 Release 构建、原签名验签及三星机主覆盖冷启动通过。"
+      ],
+      "files": [
+        "src/lib/studyStats.js",
+        "src/android-ui/StudyHeader.jsx",
+        "src/android-ui/refined.css",
+        "src/App.jsx",
+        "tests/studyStats.test.mjs"
+      ]
+    },
+    {
+      "id": "FEAT-20261221-121",
+      "type": "feature",
+      "title": "我的页面学习统计（学习时长、学习天数、已掌握歌曲）",
+      "summary": "我的头像下方统计改为本机累计学习时长（小时，一位小数）、累计学习天数（天）与已掌握歌曲数（仅全部句子均掌握才计入），移除原歌曲数、已掌握句子与熟词计数。学习时长与学习天数以可选 studyStats 接入整份云备份，严格校验、覆盖恢复及失败回滚；旧快照保留本机统计，日常只添加新歌不修改统计，协议版本不变。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "501 项 Node 回归测试全部通过（含 studyStats.test.mjs 3 项专项测试），npm run android:build 离线构建通过。",
+        "2026-12-21 轻量云备份适配：指定 studyStats/cloudData/cloudBackup/cloudRecoveryIsolation 四文件单次测试 37/37 通过，覆盖往返、缺失兼容、损坏拒绝、整份恢复与失败/重启回滚、日常导歌隔离；本次未构建或真机测试。"
+      ],
+      "files": [
+        "src/lib/studyStats.js",
+        "src/android-ui/AndroidMine.jsx",
+        "src/App.jsx",
+        "tests/studyStats.test.mjs",
+        "src/lib/cloudData.js",
+        "src/lib/cloudBackup.js",
+        "tests/cloudData.test.mjs",
+        "tests/cloudRecoveryIsolation.test.mjs"
+      ]
+    },
+    {
+      "id": "FEAT-20261221-120",
+      "type": "feature",
+      "title": "精确到歌词行的继续学习",
+      "summary": "在本机逐曲记住歌词行、学习模式和倍速。打开歌曲自动定位并暂停，首页继续学习卡片显示句号与掌握进度、严格跟随卡片透明度设置，仅保留「继续学习」按钮。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "Node 测试覆盖分曲读写、损坏与越界回退、恢复和重来时播放器保持暂停、位置清理及首页进度边界。",
+        "本地验证范围包括安卓前端资源构建与差异检查。真机滚动定位、主题和横竖屏待验，未构建或安装 APK。"
+      ],
+      "files": [
+        "src/lib/studyResume.js",
+        "src/lib/useStudyPlayback.js",
+        "src/lib/studyTransport.js",
+        "src/App.jsx",
+        "src/android-ui/AndroidHome.jsx",
+        "src/android-ui/refined.css",
+        "src/components/AndroidStudyPlayer.jsx",
+        "src/components/StudyMoreActions.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/studyResume.test.mjs",
+        "README.md"
+      ]
+    },
+    {
+      "id": "FEAT-20261221-118",
+      "type": "feature",
+      "title": "本机歌曲回收站（默认保留 30 天）",
+      "summary": "本机歌曲软删除保留 30 天，可从删除提示直达回收站，逐层返回设置。支持单曲恢复、同编号保护、过期清理和带遮罩的彻底删除或清空确认。适配深浅主题与壁纸，回收站不进云备份。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "67 组 Node 测试、464 用例全部通过；回收站专项 23 用例覆盖六类恢复、时间戳、冲突、到期、写入失败与库隔离。",
+        "npm run android:build 仅前端资源构建，0 报错；git diff --check 通过。",
+        "未连接手机，真机验证待后续补验。隔离 Edge 检查因 GPU/权限问题超时，未计通过；未构建、签名、安装 APK，未 commit/push/发版或远程写入。",
+        "2026-12-21 三星 SM-N9860 正式签名 2.2.0/code36 机主用户0覆盖安装成功，v2/v3通过、设备APK摘要一致、原安装时间与CE/DE inode一致、未新增分身；21首/122句/20熟词前后不变。未提交、推送或发布。",
+        "真机已验：数据管理回收站入口、页面标题、0首空态、30天说明、当前壁纸主题与系统逐层返回；删除确认后立即取消，资料计数不变。入口本身不显示数字，计数在回收站面板。未删除真实歌曲，合成曲软删/恢复闭环、到期清理、强停与低空间仍未实测。",
+        "2026-12-21 反馈复验：73 个 Node 测试文件、546 项全部通过，0 失败、0 跳过。共享 check/s1/s2/s3 android 全通过，离线 android:build 仅构建前端资源，0 报错。本轮未调用 ADB、未构建或安装 APK，以下新界面及操作仍待重新打包覆盖验收。",
+        "已验证删除确认和两种成功提示的完整路径、快捷操作与返回层级，模拟单首及清空的取消焦点、Tab 循环、系统返回、忙碌禁用和最终确认，检查深浅色对比度。真机壁纸、大字号和软删恢复闭环待验。",
+        "2026-12-21 1A + 2A 真机复验：三星 SM-N9860 原签名 2.2.0/code36 仅机主覆盖，安装时间和 CE/DE inode 均不变，回读摘要一致，无新增分身。断网核对壁纸主题下圆角回收站、空态、禁用清空及逐层返回；单曲删除遮罩弹窗显示保留 30 天和「我的 → 设置 → 数据管理 → 歌曲回收站」，立即取消，原曲与统计保留。未真实删除，成功 Toast 跳转、恢复、过期和永久删除/清空确认仍待合成数据实测。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "src/components/DeleteSongDialog.jsx",
+        "src/components/SettingsDialog.jsx",
+        "src/components/SongTrashPanel.jsx",
+        "src/lib/songTrash.js",
+        "src/lib/songTrashData.js",
+        "src/lib/localSongStore.js",
+        "tests/songTrash.test.mjs",
+        "tests/songTrash.browser.js",
+        "tests/songTrash.run.mjs",
+        "README.md",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/android-ui/secondary.css",
+        "src/lib/appearance.js",
+        "tests/feedbackTrash.test.mjs"
+      ],
+      "feedbackEvidenceDirectory": ".tools/conversation-artifacts/20261221-feedback-impl"
+    },
     {
       "id": "FEAT-20261216-117",
       "type": "feature",
@@ -5117,6 +5261,14 @@
       "sha256": "e526e03d4bd5b1ec1a4c6abaa59fe2354ecb90807e896cef032d120f62ce9873",
       "published": false,
       "basedOnCommit": "1f2d43e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.1.4",
+      "versionCode": 35,
+      "sha256": "cbff0584d204770fc0cd77dd761da9e38436c3176cd369e2ce6083c360d30f3e",
+      "published": false,
+      "basedOnCommit": "08a893e",
       "branch": "android-dev"
     }
   ]
