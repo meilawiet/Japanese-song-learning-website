@@ -3,12 +3,15 @@ function ToggleCard({ label, accessibleLabel=label, selected, disabled=false, on
   return <button type="button" className={`study-setting-card ${selected?'selected':''}`} aria-label={accessibleLabel} aria-pressed={Boolean(selected)} disabled={disabled} onClick={()=>onToggle(!selected)}><span className="study-setting-marker" aria-hidden="true"/><span>{label}</span></button>
 }
 
-export default function StudyMoreActions({ language, showTranslation, onTranslation, timestampEditing, onTimestampEditing, timestampBusy, onReview, generating, ready, total, generationProgress, onGenerate, onRegenerate, onDeleteAnalyses, hasAnalyses }) {
+// 仅学习页提供重来入口，时间戳写入期间暂时禁用。
+export default function StudyMoreActions({ onRestart, language, showTranslation, onTranslation, timestampEditing, onTimestampEditing, timestampBusy, onReview, generating, ready, total, generationProgress, onGenerate, onRegenerate, onDeleteAnalyses, hasAnalyses }) {
   return <>
     <div className={`study-display-options ${onTimestampEditing?'':'single'}`} role="group" aria-label="显示与时间戳">
       <ToggleCard label="显示翻译" selected={showTranslation} onToggle={onTranslation}/>
       {onTimestampEditing && <ToggleCard label="调整时间戳" accessibleLabel="调试时间戳模式" selected={timestampEditing} disabled={timestampBusy} onToggle={onTimestampEditing}/>}
     </div>
+    {/* 按用户要求移除「从头开始」入口，仅保留继续学习位置恢复。 */}
+    {/* {onRestart && <div className="study-ai study-ai-details"><button type="button" disabled={timestampBusy} onClick={onRestart}>从头开始</button></div>} */}
     {/* 复核与生成的标题及主按钮分两列对齐；任务状态和管理按钮放在下面整行。 */}
     <div className={`study-ai-grid ${language==='ja'?'':'single'}`}>
       {language==='ja' && <section className="study-ai"><strong>AI复核歌词</strong><button type="button" onClick={onReview}>复核歌词</button></section>}

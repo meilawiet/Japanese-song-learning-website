@@ -67,7 +67,7 @@
   }
   /* 图片背景开启时，只让继续学习卡的底色随设置变化。 */
   :root.uta-android-font.uta-refined[data-uta-background=on] .refined-continue {
-    background-color: rgba(var(--uta-surface-rgb), var(--uta-card-opacity, .9));
+    background: rgba(var(--uta-surface-rgb), var(--uta-card-opacity, .9)) !important;
   }
   :root.uta-android-font.uta-refined .refined-continue > .refined-cover-shade { display: none; }
   :root.uta-android-font.uta-refined .refined-continue-copy {

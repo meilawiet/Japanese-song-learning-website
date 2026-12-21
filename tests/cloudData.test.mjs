@@ -4,6 +4,10 @@ import { collectCloudExtras, restoreCloudData } from '../src/lib/cloudData.js'
 import { BACKUP_STORAGE_KEYS } from '../src/lib/learningBackup.js'
 import { RECENT_SONGS_KEY, MAX_CLOUD_RECENT_SONGS } from '../src/lib/recentSongs.js'
 import { PLAYLISTS_STORAGE_KEY } from '../src/lib/songLibrary.js'
+// 学习统计使用真实采集、编码、解析及恢复入口验证。
+import { STUDY_STATS_KEY, STUDY_STATS_EVENT } from '../src/lib/studyStats.js'
+import { createLearningBackup } from '../src/lib/learningBackup.js'
+import { createCloudBackup, inspectCloudBackup } from '../src/lib/cloudBackup.js'
 
 function createStorage(initial = {}, failOnKey = '') {
   const map = new Map(Object.entries(initial))
@@ -23,6 +27,106 @@ function createStorage(initial = {}, failOnKey = '') {
 }
 
 const song = id => ({ id, title: `曲-${id}`, artist: '测试', lyricsOnly: true, lines: [{ id: 0, start: 0, text: '句', translation: '' }] })
+
+// 合成统计：不读取用户真实学习记录。
+const localStats = { version: 1, totalMs: 15000, days: ['2026-12-20'] }
+const cloudStats = { version: 1, totalMs: 60000, days: ['2026-12-20', '2026-12-21'] }
+
+test('studyStats 采集与云快照往返、旧快照兼容，写入及解析均拒绝损坏字段', async () => {
+  const { extras } = await collectCloudExtras(false, {
+    storage: createStorage({ [STUDY_STATS_KEY]: JSON.stringify(cloudStats) }),
+    loadAiSettingsFromDevice: async () => ({ base_url: '', model: '' }), readLocalProfile: () => ({ nickname: '测试' }),
+    loadAvatarBlob: async () => null, listLyricChats: async () => [],
+  })
+  const core = createLearningBackup([], {
+    progress: { learnedBySong: {}, reviewItems: [], favoriteSongIds: [], corrections: {}, meaningOverrides: {} },
+    annotations: {}, aiReviews: {},
+  })
+  const oldExtras = { catalog: { version: 2, songs: [] }, profile: { nickname: '测试' }, chats: [] }
+  const file = createCloudBackup(core, { ...oldExtras, ...extras })
+  const parsed = await inspectCloudBackup(file)
+  assert.deepEqual(parsed.extras.studyStats, cloudStats)
+  assert.equal(parsed.extras.version, 3)
+  assert.equal(parsed.extras.catalog.version, 2)
+  assert.equal(parsed.manifest.version, 1)
+  assert.equal(Object.hasOwn((await inspectCloudBackup(createCloudBackup(core, oldExtras))).extras, 'studyStats'), false)
+  // 手工构造头部，确保解析器校验不被编码器的提前拒绝掩盖。
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const prefix = new TextEncoder().encode('UTA-CLOUD-BACKUP\n')
+  const start = prefix.length + 4
+  const size = new DataView(bytes.buffer).getUint32(prefix.length, true)
+  const header = JSON.parse(new TextDecoder().decode(bytes.slice(start, start + size)))
+  for (const bad of [null, [], {}, { ...cloudStats, version: 2 },
+    ...[-1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, '1'].map(totalMs => ({ ...cloudStats, totalMs })),
+    ...[null, '2026-12-21', [1], ['2026-1-01'], Array(20001).fill('2026-12-21')].map(days => ({ ...cloudStats, days }))]) {
+    assert.throws(() => createCloudBackup(core, { ...oldExtras, studyStats: bad }), /学习统计格式无效/)
+    const metadata = new TextEncoder().encode(JSON.stringify({ ...header, studyStats: bad }))
+    const length = new Uint8Array(4)
+    new DataView(length.buffer).setUint32(0, metadata.length, true)
+    await assert.rejects(inspectCloudBackup(new Blob([prefix, length, metadata, bytes.slice(start + size)])), /学习统计格式无效/)
+  }
+  for (const stats of [{ version: 1, totalMs: 0, days: [] }, { version: 1, totalMs: Number.MAX_SAFE_INTEGER, days: Array(20000).fill('2026-12-21') }]) {
+    assert.deepEqual((await inspectCloudBackup(createCloudBackup(core, { ...oldExtras, studyStats: stats }))).extras.studyStats, stats)
+  }
+})
+
+test('studyStats 整份恢复、缺失保留、写入失败及后续失败回滚，日常只添加新歌保留本机值', async () => {
+  const make = () => {
+    let songs = [song('old')], point
+    const storage = createStorage({ [STUDY_STATS_KEY]: JSON.stringify(localStats) })
+    const inspection = { cloudCatalog: true, manifest: { songs: [song('new')], progress: {} },
+      extras: { profile: { nickname: '云端' }, chats: [], studyStats: cloudStats }, avatar: null }
+    const adapters = { storage, loadLocalSongs: async () => songs, replaceLocalSongs: async next => { songs = next },
+      digestCloudAudio: async () => '', collectCloudExtras: async () => ({ extras: { profile: {}, chats: [] }, avatar: null }),
+      saveLocalProfile: async () => {}, replaceLyricChats: async () => {}, prepare: async value => { point = value } }
+    return { storage, inspection, adapters, get point() { return point }, get songs() { return songs } }
+  }
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const win = new EventTarget()
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win })
+  let events = 0
+  win.addEventListener(STUDY_STATS_EVENT, () => { events++ })
+  try {
+    const restored = make()
+    await restoreCloudData(restored.inspection, { mode: 'replace', adapters: restored.adapters })
+    assert.deepEqual(JSON.parse(restored.storage.getItem(STUDY_STATS_KEY)), cloudStats)
+    assert.equal(restored.point.before[STUDY_STATS_KEY], JSON.stringify(localStats))
+    assert.equal(events, 1)
+    const old = make()
+    delete old.inspection.extras.studyStats
+    await restoreCloudData(old.inspection, { mode: 'replace', adapters: old.adapters })
+    assert.equal(old.storage.getItem(STUDY_STATS_KEY), JSON.stringify(localStats))
+    for (const reason of ['stats-write', 'later-write']) {
+      const failed = make()
+      if (reason === 'stats-write') {
+        const set = failed.storage.setItem
+        let armed = true
+        failed.storage.setItem = (key, value) => {
+          if (key === STUDY_STATS_KEY && armed) { armed = false; throw Error('模拟统计写入失败') }
+          set(key, value)
+        }
+      } else {
+        let armed = true
+        failed.adapters.replaceLyricChats = async () => {
+          if (armed) { armed = false; throw Error('模拟后续写入失败') }
+        }
+      }
+      await assert.rejects(restoreCloudData(failed.inspection, { mode: 'replace', adapters: failed.adapters }), /模拟/)
+      assert.equal(failed.storage.getItem(STUDY_STATS_KEY), JSON.stringify(localStats))
+      assert.deepEqual(failed.songs.map(s => s.id), ['old'])
+    }
+    const bad = make()
+    bad.inspection.extras.studyStats = null
+    await assert.rejects(restoreCloudData(bad.inspection, { mode: 'replace', adapters: bad.adapters }), /学习统计格式无效/)
+    assert.equal(bad.point, undefined)
+    const added = make()
+    assert.deepEqual(await restoreCloudData(added.inspection, { mode: 'add', adapters: added.adapters }), { added: 1, skipped: 0 })
+    assert.equal(added.storage.getItem(STUDY_STATS_KEY), JSON.stringify(localStats))
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow)
+    else delete globalThis.window
+  }
+})
 
 test('collectCloudExtras 保留内置项目歌曲并过滤幽灵 ID、截断超长列表且支持 Web 端关闭', async () => {
   const many = ['builtin-1', 'local-1', 'ghost-old', ...Array.from({ length: MAX_CLOUD_RECENT_SONGS + 20 }, (_, i) => `local-extra-${i}`)]

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {before,after,test} from 'node:test'
 import {createServer} from 'vite'
 import {createElement as h} from 'react'
 import {renderToStaticMarkup as render} from 'react-dom/server'
+import {LIBRARY_SORT_STORAGE_KEY} from '../src/lib/songLibrary.js'
 
 // 用真实歌曲库渲染个人页，验证不包含示例数据或已失效的歌词记录。
 let server,Mine,Library,Cloud,Panel,History,Review
@@ -25,7 +27,98 @@ test('我的默认显示音乐歌单、熟词本和最近入口',()=>{
 //   for(const label of ['最近','全部歌曲','我的歌单','云同步','1/1 句','继续学习 · 歌曲甲'])assert.ok(html.includes(label),label)
   for(const label of ['<h1>我的</h1>','最近','音乐','熟词本','我的收藏','1 首歌曲','云同步','继续学习 · 歌曲甲'])assert.ok(html.includes(label),label)
   assert.doesNotMatch(html,/全部歌曲|我的歌单|更多操作：歌曲甲/)
-  assert.doesNotMatch(html,/>已掌握<|>最近学习</)
+  // 原 assert.doesNotMatch(html,/>已掌握<|>最近学习</)，已掌握现在是独立入口。
+  assert.match(html,/>已掌握<small>1 首歌曲/)
+  assert.doesNotMatch(html,/>最近学习</)
+  // 真实歌曲库嵌入时，普通卡片与歌单不能触发主页的弹窗或手势排除条件。
+  assert.doesNotMatch(html,/aria-modal="true"|role="(?:alert)?dialog"|data-home-swipe-ignore/)
+  assert.match(html,/<section class="uta-mine"[^>]*><div class="mine-scroll coast">/)
+})
+
+// 在服务端渲染时截取真实按钮回调，直接用点击产生的编号打开歌曲库详情。
+test('音乐列表按顺序展示只读自动歌单，点击进入各自详情，保留单曲操作和返回',async()=>{
+  const {MinePlaylist}=await server.ssrLoadModule('/src/android-ui/AndroidMine.jsx')
+  const songs=['甲','乙','丙'].map((title,i)=>({id:title,title,lines:[{id:0},{id:1}],createdAt:i}))
+  const props={songs,visibleSongs:songs,learnedBySong:{甲:[0,1],乙:[1]},songsReady:true,
+    artworkFor:s=>({artworkUrl:s.id+'.jpg'}),playlists:[{id:'pl-x',name:'通勤',songIds:['甲','乙']}]}
+  let selected,tree
+  function CaptureMine(){
+    tree=Mine({...props,onPlaylist:id=>{selected=id}})
+    return tree
+  }
+  const nodes=value=>Array.isArray(value)?value.flatMap(nodes):value?.props?[value,...nodes(value.props.children)]:[]
+  const html=render(h(CaptureMine))
+  const names=['我的收藏','已掌握','学习中','未开始','通勤','新建歌单']
+  const positions=names.map(name=>html.indexOf('>'+name+'<'))
+  assert.ok(positions.every((pos,i)=>pos>=0&&(!i||pos>positions[i-1])))
+  assert.deepEqual(html.match(/管理歌单：[^"]+/g),['管理歌单：通勤'])
+  assert.equal((render(h(Mine,{...props,songsReady:false})).match(/正在读取歌曲库…/g)||[]).length,4)
+  const rows=nodes(tree).filter(n=>n.props.className==='mine-row mine-builtin')
+  assert.equal(rows.length,3)
+  for(const [i,row] of rows.entries()){
+    const buttons=nodes(row).filter(n=>n.type==='button')
+    assert.equal(buttons.length,1)
+    const rowHtml=render(row)
+    assert.ok(rowHtml.includes(names[i+1]+'<small>1 首歌曲'))
+    assert.ok(rowHtml.includes('src="'+songs[i].id+'.jpg"'))
+    assert.doesNotMatch(rowHtml,/管理|删除|ellipsis|more-vertical/)
+    buttons[0].props.onClick()
+    assert.equal(selected,['builtin:mastered','builtin:learning','builtin:unstarted'][i])
+    let detail,opened,menu,back=false
+    const page=render(h(Library,{...props,search:'',initialTab:'playlist:'+selected,renderMine:actions=>{
+      detail=MinePlaylist({...props,...actions,allSongs:songs,playlistId:selected,search:'',
+        openSong:s=>{opened=s},setMenuSong:s=>{menu=s},onBack:()=>{back=true}})
+      return detail
+    }}))
+    assert.ok(page.includes('<strong>'+names[i+1]+'</strong>'))
+    assert.match(page,/1 首歌曲/)
+    assert.doesNotMatch(page,/管理歌单|删除歌单|添加歌曲|导入歌曲|歌单不存在/)
+    const controls=nodes(detail).filter(n=>n.type==='button')
+    const songButtons=controls.filter(n=>n.props.onPointerDown)
+    assert.equal(songButtons.length,1)
+    songButtons[0].props.onClick()
+    controls.find(n=>n.props['aria-label']==='更多操作：'+songs[i].title).props.onClick()
+    controls.find(n=>n.props['aria-label']==='返回我的').props.onClick()
+    assert.equal(opened,songs[i])
+    assert.equal(menu,songs[i])
+    assert.ok(back)
+  }
+})
+
+// 用本机排序偏好驱动真实详情组件，分类总数不受搜索结果影响。
+test('自动歌单只搜索组内歌曲，支持四种排序、进度迁移和空态',async t=>{
+  const {MinePlaylist}=await server.ssrLoadModule('/src/android-ui/AndroidMine.jsx')
+  const songs=['C','A','B','D'].map((artist,i)=>({id:artist,artist,title:'曲'+artist,createdAt:i,lines:[{id:0},{id:1}]}))
+  const learnedBySong={A:[0],B:[1],C:[0],D:[0,1]}
+  const playlistId='builtin:learning'
+  let sort='imported-desc'
+  const original=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>key===LIBRARY_SORT_STORAGE_KEY?sort:null}})
+  t.after(()=>{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage})
+  const page=(search='',progress=learnedBySong)=>{
+    const base={songs,search,learnedBySong:progress,artworkFor:()=>null,songsReady:true,recentSongIds:['D','C','B','A']}
+    return render(h(Library,{...base,initialTab:'playlist:'+playlistId,
+      renderMine:actions=>h(MinePlaylist,{...base,...actions,playlistId,allSongs:songs})}))
+  }
+  for(const [id,label,order] of [['imported-desc','最近导入','BAC'],['imported-asc','最早导入','CAB'],['recent','最近学习','CBA'],['artist','歌手（A–Z）','ABC']]){
+    sort=id
+    const html=page()
+    assert.ok(html.includes('排序：'+label))
+    assert.equal([...html.matchAll(/更多操作：曲([A-D])/g)].map(m=>m[1]).join(''),order)
+  }
+  assert.match(page(' ａ '),/1 \/ 3 首歌曲.*更多操作：曲A/)
+  assert.match(page('曲D'),/没有匹配的歌曲.*清除搜索/)
+  assert.match(page('',{...learnedBySong,A:[0,1]}),/2 首歌曲/)
+  assert.match(page('',{}),/0 首歌曲.*当前分类暂无歌曲/)
+})
+
+// 分页外框的 touch-action 不能代替音乐和熟词本共同使用的实际滚动容器。
+test('我的内层只允许原生纵滚，右滑交给主页分页',()=>{
+  const css=readFileSync(new URL('../src/android-ui/mine.css',import.meta.url),'utf8').replace(/\/\*[^]*?\*\//g,'')
+  const rule=css.match(/\.uta-mine\s*>\s*\.mine-scroll\.coast\s*\{([^}]*)\}/)?.[1] || ''
+  assert.match(rule,/overflow-x:\s*hidden\b/)
+  assert.match(rule,/overflow-y:\s*auto\b/)
+  assert.match(rule,/touch-action:\s*pan-y(?:\s+pinch-zoom)?\s*(?:;|$)/)
 })
 
 // 空列表和多个自定义歌单都只在音乐列表末尾显示一个新建入口。
@@ -149,6 +242,8 @@ test('底栏只保留学习和我的，嵌入的熟词本仍能移出单词',asy
   assert.deepEqual([...nav.matchAll(/<small>(.*?)<\/small>/g)].map(m=>m[1]),['学习','我的'])
   const book=render(h(Words,{embedded:true,words:[{surface:'君',dictionary_form:'君',language:'ja',reading:'きみ'}]}))
   assert.match(book,/君.*移出/)
+  // 嵌入页签里的单词列表与移出按钮也允许起滑。
+  assert.doesNotMatch(book,/aria-modal="true"|role="(?:alert)?dialog"|data-home-swipe-ignore/)
   assert.doesNotMatch(book,/<h1>/)
 })
 

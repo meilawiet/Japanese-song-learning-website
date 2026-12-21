@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { markSongAllLearned } from '../src/lib/studyStats.js'
 import {
+  // 自动歌单与自定义歌单分别检验。
+  BUILTIN_PLAYLISTS,
+  buildBuiltinPlaylists,
+  isBuiltinPlaylistId,
   MAX_PLAYLISTS,
   MAX_PLAYLIST_NAME_LENGTH,
   PLAYLISTS_STORAGE_KEY,
@@ -50,6 +55,69 @@ const makeSong = (id, title, artist, createdAt, lineCount = 2, extra = {}) => ({
   isLocal: true,
   lines: Array.from({ length: lineCount }, (_, index) => ({ id: index, start: index, text: `句${index}`, translation: '' })),
   ...extra,
+})
+
+// 使用有效行号、重复和失效记录，确认三个分类严格分割活跃歌曲。
+test('自动歌单互斥且覆盖全库，零行、零掌握和无效记录都归入未开始', () => {
+  const songs = ['full','part','none','empty'].map((id,i) => makeSong(id,id,'',i,i === 3 ? 0 : 2))
+  const progress = { full:[0,1,1,99], part:[0,0,99], none:[99], empty:[0], removed:[0,1] }
+  const groups = buildBuiltinPlaylists(songs, progress)
+  assert.deepEqual(groups.map(p => [p.id,p.name]), [
+    ['builtin:mastered','已掌握'], ['builtin:learning','学习中'], ['builtin:unstarted','未开始'],
+  ])
+  assert.deepEqual(groups.map(p => p.songs.map(s => s.id)), [['full'],['part'],['none','empty']])
+  const flat = groups.flatMap(p => p.songs)
+  assert.equal(flat.length, songs.length)
+  assert.deepEqual(new Set(flat), new Set(songs))
+  assert.deepEqual(buildBuiltinPlaylists([]).map(p => p.songs), [[],[],[]])
+  // 全库仍收录全部歌曲，同名自定义歌单按自己的编号和成员独立过滤。
+  const playlists = [{id:'pl-1',name:'已掌握',songIds:['part','empty']}]
+  assert.equal(filterAndSortLibrarySongs(songs, {tab:'all',playlists}).length, 4)
+  assert.deepEqual(filterAndSortLibrarySongs(songs, {tab:'playlist:pl-1',playlists}).map(s => s.id), ['empty','part'])
+})
+
+test('单句标记、整首掌握、撤销和取消掌握后实时转组，自动封面只看组内最新歌曲', () => {
+  const a = makeSong('a','甲','',1), b = makeSong('b','乙','',2), c = makeSong('c','丙','',3)
+  const songs = [a,b,c]
+  const groups = progress => buildBuiltinPlaylists(songs, progress)
+  const counts = progress => groups(progress).map(p => p.songs.length)
+  const partial = {a:[0],b:[1]}
+  const all = markSongAllLearned(partial, b)
+  assert.deepEqual(counts({}), [0,0,3])
+  assert.deepEqual(counts(partial), [0,2,1])
+  assert.deepEqual(counts(all.next), [1,1,1])
+  assert.deepEqual(counts({...all.next,b:all.previousIds}), [0,2,1])
+  assert.deepEqual(counts({...partial,b:[]}), [0,1,2])
+  const learning = groups(partial)[1]
+  assert.equal(resolvePlaylistCover(learning, songs, coverArtwork).url, 'https://example.test/b.jpg')
+  assert.deepEqual(resolvePlaylistCover(learning, songs, s => s === b ? null : coverArtwork(s)), {url:'',initial:'学'})
+  assert.deepEqual(resolvePlaylistCover(groups({})[0], songs, coverArtwork), {url:'',initial:'已'})
+})
+
+test('内置编号不可删改或持久化，50 个自定义名额全部可用', () => {
+  const storage = memoryStorage()
+  const builtin = buildBuiltinPlaylists([makeSong('a','甲','',1)])
+  let custom = []
+  for (let i = 0; i < MAX_PLAYLISTS; i++) {
+    const result = createPlaylist(custom, '列表'+i, ['a'], {id:'pl-'+i,now:i})
+    assert.ok(result.ok)
+    custom = result.playlists
+  }
+  const mixed = [...builtin,...custom]
+  for (const {id} of BUILTIN_PLAYLISTS) {
+    assert.ok(isBuiltinPlaylistId(id))
+    assert.equal(deletePlaylist(mixed,id), mixed)
+    assert.equal(renamePlaylist(mixed,id,'改名').ok, false)
+    assert.equal(deletePlaylist(custom,id), custom)
+  }
+  // 模拟误传展示数据和旧存储混入保留编号，双向都应隔离。
+  assert.ok(savePlaylists(storage,mixed))
+  assert.deepEqual(JSON.parse(storage.getItem(PLAYLISTS_STORAGE_KEY)),custom)
+  storage.setItem(PLAYLISTS_STORAGE_KEY,JSON.stringify(mixed))
+  const restored = readPlaylistsState(storage).playlists
+  assert.deepEqual(restored,custom)
+  assert.equal(createPlaylist(restored,'超额').ok,false)
+  assert.equal(deletePlaylist(restored,'pl-0').length,49)
 })
 
 // 以下封面样本为内联微型图片，不依赖用户歌曲或本地文件。

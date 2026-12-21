@@ -111,6 +111,38 @@
 .refined-continue-copy{position:absolute;inset-inline-start:var(--ref-5);inset-inline-end:var(--ref-avatar);bottom:var(--ref-5);display:flex;align-items:flex-start;flex-direction:column;gap:var(--ref-1);color:var(--ref-on-cover)!important}
 .refined-continue-copy small{font-size:var(--ref-small);color:inherit!important}.refined-continue-copy strong{font-size:var(--ref-title);font-weight:650;line-height:1.4;color:inherit!important;overflow-wrap:anywhere}.refined-continue-copy>span{font-size:var(--ref-small);line-height:1.5;color:inherit!important;opacity:.85}
 .refined-continue-play{position:absolute;inset-inline-end:var(--ref-4);bottom:var(--ref-4);display:grid;place-items:center;width:var(--ref-touch);height:var(--ref-touch);border-radius:50%;background:var(--ref-on-cover)!important;color:var(--ref-accent)}
+/* 续学卡随字号自然增高。手机用首两行放封面和标题，句号与操作占整行。 */
+.refined-continue.study-resume {
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;
+  gap:var(--ref-2) var(--ref-3);height:auto;padding:var(--ref-4);
+  background:var(--ref-surface);color:var(--ref-text);font-variant-numeric:tabular-nums;
+}
+/* 壁纸开启时严格按设置中的 --uta-card-opacity 调整底色，避免被主题重放样式压回实底。 */
+:root.uta-android-font.uta-refined[data-uta-background=on] .refined-continue.study-resume {
+  background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.9))!important;
+}
+:root.uta-android-font.uta-refined[data-uta-background=on] .study-resume-actions button:first-child {
+  background:rgba(var(--uta-tint-rgb),var(--uta-card-opacity,.9))!important;
+}
+.study-resume > .refined-cover {position:static;grid-row:1/3;width:var(--ref-avatar);height:var(--ref-avatar)}
+.study-resume .refined-continue-copy {display:contents;position:static;color:var(--ref-text)!important}
+.study-resume .refined-continue-copy small {font-size:var(--ref-body);font-weight:600;color:var(--ref-accent)!important}
+.study-resume .refined-continue-copy strong {font-size:var(--ref-heading)}
+.study-resume .refined-continue-copy > span {grid-column:1/-1;font-size:var(--ref-body);opacity:1;overflow-wrap:anywhere}
+.study-resume-progress,.study-resume-actions {display:flex;flex-wrap:wrap;gap:var(--ref-1) var(--ref-4)}
+.study-resume-actions {grid-column:1/-1;gap:var(--ref-2);margin-top:var(--ref-1)}
+.study-resume-actions button {
+  display:flex;align-items:center;justify-content:center;gap:var(--ref-1);
+  flex:1 1 auto;min-height:var(--ref-touch);padding:var(--ref-2) var(--ref-3);
+  border:1px solid var(--ref-line);border-radius:var(--ref-radius-sm);
+  background:var(--ref-surface);color:var(--ref-text);font-size:var(--ref-body);font-weight:600;
+}
+.study-resume-actions button:first-child {background:var(--ref-tint);border-color:transparent;color:var(--ref-accent)}
+/* 横屏沿用平板方形封面和主题底色，两个操作在右侧独立排列。 */
+@media (orientation:landscape) and (min-height:480px) and (min-width:760px) {
+  :root.uta-android-font.uta-refined .study-resume .refined-continue-copy {display:flex;flex:1;min-width:0}
+  :root.uta-android-font.uta-refined .study-resume-actions {flex-direction:column;margin:0;max-width:35%}
+}
 .refined-section-heading{display:flex;align-items:center;justify-content:space-between;margin-block:var(--ref-4) var(--ref-1);min-height:var(--ref-touch)}.refined-section-heading h2{margin:0;font-size:var(--ref-heading);line-height:1.5;font-weight:650}.refined-section-heading h2 small{font-size:var(--ref-small);margin-inline-start:var(--ref-1);font-weight:400;color:var(--ref-muted)}.refined-section-heading button{display:flex;align-items:center;gap:var(--ref-1);min-height:var(--ref-touch);padding:0;border:0;background:transparent;color:var(--ref-muted);font-size:var(--ref-small)}
 .refined-song{display:flex;align-items:center;gap:var(--ref-3);width:100%;min-height:var(--ref-song-row);padding-block:var(--ref-2);padding-inline:0;border:0;background:transparent;text-align:start;color:var(--ref-text)}.refined-song>.refined-cover{width:var(--ref-cover);height:var(--ref-cover)}.refined-song>span:nth-child(2){flex:1;min-width:0}.refined-song strong{display:block;font-size:var(--ref-body);line-height:1.5;font-weight:630;overflow-wrap:anywhere}.refined-song small{display:block;font-size:var(--ref-small);line-height:1.5;color:var(--ref-muted);margin-block-start:var(--ref-1)}.refined-song>svg{color:var(--ref-muted)}
 .refined-import{display:flex;align-items:center;justify-content:center;gap:var(--ref-2);width:100%;min-height:var(--ref-touch);margin-block-start:var(--ref-4);border:var(--ref-hairline) dashed var(--ref-line);border-radius:var(--ref-radius-sm);background:transparent;color:var(--ref-accent);font-size:var(--ref-body)}
@@ -129,7 +161,7 @@
 .refined-study-cover > svg,
 .refined-study-cover > img { grid-area: 1 / 1; }
 .refined-study-cover > img[hidden] { display: none; }
-.refined-study-navigation{display:flex;align-items:center;justify-content:space-between;border-block-end:var(--ref-hairline) solid var(--ref-line);margin-block:var(--ref-2) var(--ref-3);gap:var(--ref-2)}.refined-study-navigation>div{display:flex;gap:var(--ref-4)}.refined-study-navigation button{min-height:var(--ref-touch);padding:0 var(--ref-1);border:0;border-block-end:var(--ref-focus) solid transparent;border-radius:0;background:transparent;color:var(--ref-muted);font-size:var(--ref-small)}.refined-study-navigation button[aria-pressed=true]{color:var(--ref-accent);border-block-end-color:var(--ref-accent);font-weight:700}.refined-study-navigation>span{font-size:var(--ref-small);color:var(--ref-muted);white-space:nowrap}.refined-study-error{font-size:var(--ref-small);line-height:1.5;color:var(--ref-danger);margin:var(--ref-2) 0}
+.refined-study-navigation{display:flex;align-items:center;justify-content:space-between;border-block-end:var(--ref-hairline) solid var(--ref-line);margin-block:var(--ref-2) var(--ref-3);gap:var(--ref-2)}.refined-study-navigation>div{display:flex;gap:var(--ref-4)}.refined-study-navigation button{min-height:var(--ref-touch);padding:0 var(--ref-1);border:0;border-block-end:var(--ref-focus) solid transparent;border-radius:0;background:transparent;color:var(--ref-muted);font-size:var(--ref-small)}.refined-study-navigation button[aria-pressed=true]{color:var(--ref-accent);border-block-end-color:var(--ref-accent);font-weight:700}.refined-study-navigation>span{font-size:var(--ref-small);color:var(--ref-muted);white-space:nowrap}.refined-study-navigation>.refined-study-master-all{display:inline-flex;align-items:center;gap:var(--ref-1);white-space:nowrap;border-block-end:0;color:var(--ref-muted)}.refined-study-navigation>.refined-study-master-all.done{color:var(--ref-accent);font-weight:650}.refined-study-error{font-size:var(--ref-small);line-height:1.5;color:var(--ref-danger);margin:var(--ref-2) 0}
 :root.uta-android-font.uta-refined .unified-study-page .practice-layout{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 0 var(--ref-5);margin:0;scrollbar-width:none}:root.uta-android-font.uta-refined .unified-study-page .lyrics-panel{background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}:root.uta-android-font.uta-refined .unified-study-page .lyrics-list{margin:0;padding:0;background:transparent;border:0}
 /* 原 margin:0 取消了歌词列的水平居中。宽屏保留可读行宽，歌词与播放器共用居中的内容列。 */
 :root.uta-android-font.uta-refined .unified-study-page { --study-content-width: 720px; }

@@ -136,6 +136,8 @@ export function applyAppearance(value) {
       // 启动画面、图片和明确的外观预览各自管理颜色，避免全局映射改掉对照色块。
       // 晚霞背景及前景文字成套使用，继续应用字号缩放，避免映射成浅色纸面。
       // 云同步全程使用全局颜色变量，保留字号缩放。避免 CSSOM 把含变量的背景简写展开为空，导致普通透明按钮覆盖主按钮。
+      // 回收站危险操作与提示按钮已成对指定前景和底色，避免深色映射再次改变对比度。
+      if (/\.song-trash-|\.toast-action/.test(rule.selectorText)) continue
       if(rule.selectorText.includes('.dav-'))continue
       if(/uta-mine|mine-|coast|cloud-page|cloud-hero|cloud-options|cloud-file/.test(rule.selectorText))continue
       if(/android-launch-screen|android-launch-title|android-launch-song|theme-live-preview|theme-role-swatch/.test(rule.selectorText))continue

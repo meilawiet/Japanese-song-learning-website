@@ -5,6 +5,17 @@ export const LIBRARY_SORT_STORAGE_KEY = 'uta-android-library-sort-v1'
 export const MAX_PLAYLISTS = 50
 export const MAX_PLAYLIST_NAME_LENGTH = 24
 
+// 固定顺序的只读视图，按编号识别，允许自定义歌单与它们同名。
+export const BUILTIN_PLAYLISTS = [
+  { id: 'builtin:mastered', name: '已掌握' },
+  { id: 'builtin:learning', name: '学习中' },
+  { id: 'builtin:unstarted', name: '未开始' },
+]
+
+export function isBuiltinPlaylistId(id) {
+  return BUILTIN_PLAYLISTS.some(playlist => playlist.id === id)
+}
+
 // 本机封面仅接受有界的图片 data URL，禁止远程地址、SVG 和非规范 base64。
 export const MAX_PLAYLIST_COVER_LENGTH = 300000
 export const MAX_PLAYLIST_COVER_BYTES = 200 * 1024
@@ -27,8 +38,11 @@ export function resolvePlaylistCover(playlist, songs = [], artworkFor = () => nu
   const custom = normalizePlaylistCoverUrl(playlist?.customCoverUrl)
   if (custom) return { url: custom, initial }
   // 全库封面采用「最近导入」的同一时间与并列规则，独立于当前排序、播放记录和歌单顺序。
-  if (playlist?.isCollection) {
-    const newest = songs.reduce((best, song) =>
+  // 原 if (playlist?.isCollection) 只处理全库。自动歌单仅在自己的歌曲中选最新一首。
+  if (playlist?.isCollection || isBuiltinPlaylistId(playlist?.id)) {
+    // 原 const newest = songs.reduce((best, song) =>
+    const candidates = playlist.isCollection ? songs : playlist.songs
+    const newest = (candidates || []).reduce((best, song) =>
       !best || compareImported(song, best, 'desc') < 0 ? song : best, null)
     return { url: newest ? artworkFor(newest)?.artworkUrl || '' : '', initial }
   }
@@ -162,6 +176,8 @@ export function readPlaylistsState(storage) {
   parsed.forEach((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return
     const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : ''
+    // 保留编号不能占用自定义歌单名额或进入编辑器。
+    if (isBuiltinPlaylistId(id)) return
     const name = normalizePlaylistName(item.name)
     if (!id || !name || Array.from(name).length > MAX_PLAYLIST_NAME_LENGTH) return
     const nameKey = playlistNameKey(name)
@@ -189,7 +205,10 @@ export function readPlaylists(storage) {
 export function savePlaylists(storage, playlists) {
   try {
     // 原写入：storage.setItem(PLAYLISTS_STORAGE_KEY, JSON.stringify(playlists))
-    storage.setItem(PLAYLISTS_STORAGE_KEY, JSON.stringify(playlists.map(playlist => ({
+    // 原 storage.setItem(PLAYLISTS_STORAGE_KEY, JSON.stringify(playlists.map(playlist => ({
+    // 即使调用者误传展示列表，也不保存自动歌单或其歌曲内容。
+    const custom = playlists.filter(playlist => !isBuiltinPlaylistId(playlist.id))
+    storage.setItem(PLAYLISTS_STORAGE_KEY, JSON.stringify(custom.map(playlist => ({
       ...playlist, customCoverUrl: normalizePlaylistCoverUrl(playlist.customCoverUrl),
     }))))
     return true
@@ -227,6 +246,8 @@ export function createPlaylist(playlists, rawName, songIds = [], options = {}) {
 
 export function renamePlaylist(playlists, playlistId, rawName) {
   const list = Array.isArray(playlists) ? playlists : []
+  // 自动歌单不接受来自编辑器的写操作。
+  if (isBuiltinPlaylistId(playlistId)) return { ok: false, playlists: list, error: '自动歌单不可编辑。' }
   const target = list.find(item => item.id === playlistId)
   if (!target) return { ok: false, playlists: list, error: '歌单不存在。' }
   const checked = validatePlaylistName(list, rawName, playlistId)
@@ -240,6 +261,8 @@ export function renamePlaylist(playlists, playlistId, rawName) {
 
 export function deletePlaylist(playlists, playlistId) {
   const list = Array.isArray(playlists) ? playlists : []
+  // 拒绝删除保留编号，保持原列表引用。
+  if (isBuiltinPlaylistId(playlistId)) return list
   return list.filter(item => item.id !== playlistId)
 }
 
@@ -324,6 +347,21 @@ export function countLearnedLines(song, learnedBySong = {}) {
     if (validLineIds.has(lineId)) uniqueLearned.add(lineId)
   }
   return uniqueLearned.size
+}
+
+// 只统计当前歌词中有效且不重复的掌握记录，过期行号和历史播放均不影响分类。
+export function buildBuiltinPlaylists(songs = [], learnedBySong = {}) {
+  const groups = BUILTIN_PLAYLISTS.map(playlist => ({ ...playlist, songs: [] }))
+  const [mastered, learning, unstarted] = groups
+  for (const song of songs) {
+    const total = Array.isArray(song.lines) ? song.lines.length : 0
+    const learned = countLearnedLines(song, learnedBySong)
+    // 每首歌只入一组，零句歌词也归入未开始。
+    if (total > 0 && learned === total) mastered.songs.push(song)
+    else if (learned > 0 && learned < total) learning.songs.push(song)
+    else unstarted.songs.push(song)
+  }
+  return groups
 }
 
 export function effectiveCreatedAt(song) {

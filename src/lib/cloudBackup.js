@@ -2,12 +2,16 @@ import {validateMerge} from './cloudMerge.js'
 import { inspectLearningBackup } from './learningBackup.js'
 import { pendingCloudSongs } from './cloudSongBackup.js'
 import { isValidCloudRecentSongIds } from './recentSongs.js'
+// 学习统计为可选扩展，写入与解析共用同一严格校验。
+import { isValidCloudStudyStats } from './studyStats.js'
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true})
 const signature=encoder.encode('UTA-CLOUD-BACKUP\n')
 const MAX_HEADER=16*1024*1024
 
 // 新云备份仅保存非音频目录与学习资料，原始音频单独存储；旧云格式不再读取。
 export function createCloudBackup(core,extras,avatar=null) {
+  // 缺失兼容旧快照；字段存在但损坏时明确拒绝。
+  if(extras.studyStats!==undefined&&!isValidCloudStudyStats(extras.studyStats))throw new Error('学习统计格式无效。')
   // 版本3要求完整非音频目录；拒绝意外把含音频核心当作新格式上传。
   if(extras.catalog?.version!==2)throw new Error('请使用当前版本重新生成云备份。')
   if(extras.recent!=null&&(typeof extras.recent!=='object'||Array.isArray(extras.recent)))throw new Error('最近学习记录格式无效。')
@@ -29,6 +33,8 @@ export async function inspectCloudBackup(file) {
   let extras
   try {extras=JSON.parse(decoder.decode(await file.slice(signature.length+4,start).arrayBuffer()))} catch {throw new Error('云备份资料无法读取。')}
   // 原接受v1/v2；按用户要求不兼容旧云备份，新格式必须含独立音频目录。
+  // 解析外部头部时同样拒绝非法统计，不改变任何协议版本。
+  if(extras.studyStats!==undefined&&!isValidCloudStudyStats(extras.studyStats))throw new Error('学习统计格式无效。')
   if(extras.version!==3||extras.catalog?.version!==2||!Number.isSafeInteger(extras.coreSize)||extras.coreSize<=0||!Number.isSafeInteger(extras.avatarSize)||extras.avatarSize<0||extras.avatarSize>10*1024*1024||start+extras.coreSize+extras.avatarSize!==file.size) throw new Error('云备份不完整或格式不受支持，请从当前版本重新上传。')
   if(!extras.profile||typeof extras.profile!=='object'||Array.isArray(extras.profile)||typeof extras.profile.nickname!=='string'||extras.profile.nickname.length>24) throw new Error('个人资料格式无效。')
   if(extras.avatarSize&&!['image/jpeg','image/png','image/webp','image/gif'].includes(extras.avatarType)) throw new Error('备份头像格式无效。')

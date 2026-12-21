@@ -79,9 +79,10 @@ android {
         // 旧正式版：versionCode 33 / versionName "2.1.2"。
         // 旧正式版保留对照：versionCode 34 / versionName "2.1.3"。
         // 旧正式版保留对照：versionCode 35 / versionName "2.1.4"。
-        // 中文说明：2.2.0 汇总歌曲库筛选与歌单、循环跟读、默认注音、我的页重构与 WebDAV 云同步更新，递增编号支持保留资料覆盖安装。
-        versionCode 36
-        versionName "2.2.0"
+        // 旧正式版保留对照：versionCode 36 / versionName "2.2.0"。
+        // 中文说明：2.2.1 新增本机歌曲回收站、精确到歌词行的继续学习、我的页面学习统计与可选云备份、歌曲页一键全部掌握、三张学习进度自动歌单，并修复我的页横滑返回；递增编号支持保留资料覆盖安装。
+        versionCode 37
+        versionName "2.2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

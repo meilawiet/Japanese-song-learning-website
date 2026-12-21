@@ -172,6 +172,12 @@ export async function deleteLocalSong(songId) {
   await runTransaction('readwrite', (store) => store.delete(songId))
 }
 
+// 回收站恢复采用原子新增，绝不覆盖导入或同步期间出现的同编号歌曲。
+export async function addRestoredLocalSong(record) {
+  await runTransaction('readwrite', store => store.add(record))
+  return record
+}
+
 export async function updateLocalSongTimings(songId, before, draft) {
   let updated=null, failure=null
   try {

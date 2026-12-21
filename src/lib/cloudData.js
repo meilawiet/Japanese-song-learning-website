@@ -13,6 +13,8 @@ import { loadLocalSongs, replaceLocalSongs } from './localSongStore.js'
 // 中文说明：日常跨端导歌独立于整份恢复，保留本机已有歌曲与学习记录。
 import { importCloudSongs } from './cloudSongImport.js'
 import { RECENT_SONGS_KEY, normalizeRecentSongIdsForCloud, readRecentSongIds, saveRecentSongIds } from './recentSongs.js'
+// 整份备份携带学习统计，日常只添加新歌入口不写此键。
+import { STUDY_STATS_KEY, STUDY_STATS_EVENT, readStudyStats, isValidCloudStudyStats } from './studyStats.js'
 
 export async function collectCloudExtras(includeKey = false, options = {}) {
   const storage = options.storage || localStorage
@@ -35,7 +37,8 @@ export async function collectCloudExtras(includeKey = false, options = {}) {
       : readRecentSongIds(storage, typeof learn === 'string' ? learn : '')
     recent.songs = normalizeRecentSongIdsForCloud(rawRecent, options.validSongIds ?? null)
   }
-  return { extras: { profile, chats: await listChats(), ai, recent }, avatar }
+  // 原返回值：return { extras: { profile, chats: await listChats(), ai, recent }, avatar }
+  return { extras: { profile, chats: await listChats(), ai, recent, studyStats: readStudyStats(storage) }, avatar }
 }
 
 // 恢复点仅用于安卓写入，普通预览和 Web 端沿用原逻辑。密钥只存加密槽或当前会话。
@@ -62,6 +65,8 @@ function recoveryAdapters(){
 export async function resumeCloudRecovery(){
   const adapters=recoveryAdapters()
   const restored=await recoverPending(adapters)
+  // 冷启动恢复点回滚统计后，通知界面重新读取本机值。
+  if(restored)globalThis.window?.dispatchEvent?.(new Event(STUDY_STATS_EVENT))
   // 上次事务成功后若来不及清理加密槽，在下次冷启动补做。
   if(!restored)await adapters.clearSecret().catch(()=>{})
   return restored
@@ -87,6 +92,8 @@ export async function restoreCloudData(inspection, options = {}) {
 
   }
   const storage = adapters.storage || localStorage
+  // 防止直接调用恢复入口绕过头部校验；旧快照不触碰本机统计。
+  if (inspection.extras.studyStats !== undefined && !isValidCloudStudyStats(inspection.extras.studyStats)) throw new Error('学习统计格式无效。')
   const loadSongs = adapters.loadLocalSongs || loadLocalSongs
   const replaceSongs = adapters.replaceLocalSongs || replaceLocalSongs
   const digestAudio = adapters.digestCloudAudio || digestCloudAudio
@@ -101,6 +108,8 @@ export async function restoreCloudData(inspection, options = {}) {
   const snapshotKeys = [
     ...Object.values(BACKUP_STORAGE_KEYS),
     ...MERGE_KEYS,
+    // 原始统计字符串进入内存回滚与持久恢复点，保留缺失状态。
+    STUDY_STATS_KEY,
     'uta-local-profile-v1',
     'uta-recent-learn-v1',
     'uta-recent-sing-v1',
@@ -109,6 +118,12 @@ export async function restoreCloudData(inspection, options = {}) {
   const snapshot = Object.fromEntries(snapshotKeys.map(key => [key, storage.getItem(key)]))
 
   async function applyExtras(extras, avatar, restoredValidIds) {
+    // 必须直接写入并传播存储异常，不能使用吞掉写入异常的 saveStudyStats。
+    if (extras.studyStats !== undefined) {
+      const { version, totalMs, days } = extras.studyStats
+      storage.setItem(STUDY_STATS_KEY, JSON.stringify({ version, totalMs, days }))
+      globalThis.window?.dispatchEvent?.(new Event(STUDY_STATS_EVENT))
+    }
     const profile = { ...extras.profile, avatarStored: Boolean(avatar) }
     await saveProfile(profile, avatar)
     await replaceChats(extras.chats)
@@ -175,6 +190,8 @@ export async function restoreCloudData(inspection, options = {}) {
     if (rollbackFailed) {
       throw new Error('恢复与回滚未完成，请保留本机数据并重新恢复原备份。')
     }
+    // 回滚成功后刷新统计，避免界面残留已撤回的云端值。
+    globalThis.window?.dispatchEvent?.(new Event(STUDY_STATS_EVENT))
     throw failure
   }
 }

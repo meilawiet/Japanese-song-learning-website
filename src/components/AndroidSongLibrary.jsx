@@ -9,6 +9,9 @@ import {
   LIBRARY_SORT_OPTIONS,
   MAX_PLAYLISTS,
   MAX_PLAYLIST_NAME_LENGTH,
+  // 自动歌单只限定详情页的检索范围，不进入自定义歌单编辑器。
+  buildBuiltinPlaylists,
+  isBuiltinPlaylistId,
   countLearnedLines,
   countPlaylistSongs,
   // 封面预览与保存共用数据层规则。
@@ -82,7 +85,11 @@ export default function AndroidSongLibrary({
 }) {
   const [view, setView] = useState(readView)
   // 原初始分类固定 all；默认行为保持一致。
-  const [selectedTab, setSelectedTab] = useState(initialTab)
+  // 原 const [selectedTab, setSelectedTab] = useState(initialTab)
+  // 内置详情只在自己的范围内查询全部歌曲，不额外注册普通歌曲库标签。
+  const mineId = renderMine && typeof initialTab === 'string' && initialTab.startsWith('playlist:') ? initialTab.slice('playlist:'.length) : ''
+  const builtinId = isBuiltinPlaylistId(mineId) ? mineId : null
+  const [selectedTab, setSelectedTab] = useState(builtinId ? 'all' : initialTab)
   // 原 readLibrarySort(localStorage) 在浏览器禁止读取存储对象时可能抛错。
   const [regularSort, setRegularSort] = useState(() => {
     try { return readLibrarySort(localStorage) } catch { return 'imported-desc' }
@@ -143,6 +150,10 @@ export default function AndroidSongLibrary({
   suspendedRef.current = Boolean(suspended)
   const totalCount = typeof total === 'number' ? total : allSongs.length
 
+  // 「我的」独立页按当前进度重算范围，搜索和四种排序沿用全库逻辑。
+  const builtinPlaylist = useMemo(() => builtinId
+    ? buildBuiltinPlaylists(allSongs, learnedBySong).find(list => list.id === builtinId)
+    : null, [builtinId, allSongs, learnedBySong])
   const activeTab = useMemo(() => resolveLibraryTab(selectedTab, safePlaylists), [selectedTab, safePlaylists])
   const activePlaylist = useMemo(
     () => (activeTab.startsWith('playlist:') ? safePlaylists.find(item => item.id === activeTab.slice('playlist:'.length)) || null : null),
@@ -155,14 +166,17 @@ export default function AndroidSongLibrary({
 
   const effectiveSort = activeTab === 'recent' ? (recentTabSortOverride || 'recent') : regularSort
 
-  const visibleSongs = useMemo(() => filterAndSortLibrarySongs(allSongs, {
+  // 原 const visibleSongs = useMemo(() => filterAndSortLibrarySongs(allSongs, {
+  const scopeSongs = builtinPlaylist?.songs ?? allSongs
+  const visibleSongs = useMemo(() => filterAndSortLibrarySongs(scopeSongs, {
     tab: activeTab,
     search,
     sort: effectiveSort,
     recentSongIds,
     learnedBySong,
     playlists: safePlaylists,
-  }), [allSongs, activeTab, search, effectiveSort, recentSongIds, learnedBySong, safePlaylists])
+  // 原依赖首项 allSongs 改为搜索前的分类歌曲，进度变更后立即刷新。
+  }), [scopeSongs, activeTab, search, effectiveSort, recentSongIds, learnedBySong, safePlaylists])
 
   const dialogSongs = useMemo(() => {
     const query = normalizeSongSearch(playlistSongSearch)
@@ -326,6 +340,8 @@ export default function AndroidSongLibrary({
 
   function openManagePlaylistDialog(playlist) {
     if (selectionMode || !songsReady || !playlist) return
+    // 自动歌单没有可编辑的成员或封面。
+    if (isBuiltinPlaylistId(playlist.id)) return
     setMenuSong(null)
     setSortMenuOpen(false)
     setPlaylistNameDraft(playlist.name)
@@ -499,6 +515,7 @@ export default function AndroidSongLibrary({
   const content = renderMine ? renderMine({
     visibleSongs, openSong, setMenuSong, openCreatePlaylistDialog, openManagePlaylistDialog,
     collectionCoverUrl, openCollectionCoverDialog,
+    builtinPlaylist, // 与可编辑的 activePlaylist 分开传递。
     activePlaylist, sortName:sortLabel(effectiveSort), openSort:()=>setSortMenuOpen(true),
     beginPress, movePress, endPress,
   }) : <>

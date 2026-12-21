@@ -124,3 +124,53 @@
 :root.uta-android-font.uta-refined .android-playlist-cover-actions{display:flex;flex-wrap:wrap;gap:var(--ref-2);flex:1;min-width:120px}
 :root.uta-android-font.uta-refined .android-playlist-cover-actions button{min-width:var(--ref-touch);min-height:var(--ref-touch);padding:var(--ref-2) var(--ref-3);border:0;border-radius:var(--ref-radius-sm);background:var(--ref-tint);color:var(--ref-accent);font-size:var(--ref-small)}
 :root.uta-android-font.uta-refined .android-playlist-cover-actions button:disabled{opacity:.48}
+
+/* 回收站独立于旧设置卡片。壁纸只影响列表底色，危险确认始终使用实色。 */
+.song-trash-panel,.song-trash-dialog {
+  --trash-danger:#a32a28; color:var(--ref-text); line-height:1.6; overflow-wrap:anywhere;
+}
+:root[data-uta-mode=dark] :is(.song-trash-panel,.song-trash-dialog) { --trash-danger:#ffdad5; }
+.song-trash-panel { display:grid; gap:12px; grid-template-columns:minmax(0,1fr); }
+.song-trash-panel p,.song-trash-dialog p { margin:0; color:var(--ref-muted); font-size:var(--ref-small); }
+.song-trash-panel h4,.song-trash-dialog h4 { margin:0 0 6px; font-size:var(--ref-heading); }
+.song-trash-panel .song-trash-card {
+  padding:16px; border-radius:var(--ref-radius); border:1px solid var(--ref-line); background:var(--ref-surface);
+}
+:root[data-uta-background=on] .song-trash-panel .song-trash-card { background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.9)); }
+.song-trash-summary,.song-trash-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.song-trash-actions { margin-top:12px; align-items:stretch; }
+.song-trash-actions button { flex:1 1 96px; }
+.song-trash-panel button,.song-trash-dialog button {
+  border-radius:10px; min-height:48px; padding:8px 12px; font:inherit; background:var(--ref-tint); color:var(--ref-text); border:0;
+}
+.song-trash-panel button:disabled,.song-trash-dialog button:disabled { opacity:.55; }
+.song-trash-panel .song-trash-restore { background:var(--ref-accent); color:var(--uta-on-accent,#fff); }
+.song-trash-panel .song-trash-danger { color:var(--trash-danger); border:1px solid currentColor; background:transparent; }
+.song-trash-panel [role=alert],.song-trash-dialog [role=alert] { color:var(--trash-danger); }
+.song-trash-backdrop {
+  position:fixed; inset:0; z-index:1500; display:grid; place-items:center; padding:16px;
+  background:rgba(10,15,24,.64); overscroll-behavior:contain; grid-template-columns:minmax(0,1fr);
+}
+.song-trash-dialog {
+  width:min(100%,390px); max-height:85vh; overflow:auto; overscroll-behavior:contain;
+  padding:20px; border-radius:24px; background:var(--ref-surface); box-shadow:0 12px 36px rgba(0,0,0,.24);
+}
+.song-trash-dialog .song-trash-confirm { background:#ac2826; color:#fff; }
+/* 提示文字允许触摸穿透，只有操作按钮接收点击。 */
+:root.uta-android-font .toast.toast-action {
+  display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; width:min(420px,calc(100vw - 32px));
+  white-space:normal; overflow-wrap:anywhere; line-height:1.5; text-align:start; pointer-events:none;
+  border-radius:14px; padding:10px 14px; background:#202634; color:white; font-size:var(--ref-small);
+}
+.toast-action span { flex:1 1 210px; }
+.toast-action button { pointer-events:auto; border:0; min-height:44px; padding:0 10px; margin-left:auto; background:#e6ebff; color:#232d56; border-radius:10px; font:inherit; font-weight:600; }
+
+/* 学习页播放器层级为 25，实测高度已含底部安全区。两种提示均使用不透明底色。 */
+:root.uta-android-font .unified-study-page ~ .toast.visible {
+  z-index:28; bottom:calc(var(--study-player-height,130px) + 12px);
+  background:#202634; white-space:normal; overflow-wrap:anywhere;
+}
+:root.uta-android-font .unified-study-page ~ .toast:not(.toast-error) { color:#fff; }
+/* 窄屏优先给撤销按钮留出触摸区域，长歌名在左侧换行。 */
+:root.uta-android-font .unified-study-page ~ .toast-action span { flex:1 1 0; min-width:0; }
+:root.uta-android-font .unified-study-page ~ .toast-action button { flex:none; white-space:nowrap; }

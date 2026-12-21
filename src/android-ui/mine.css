@@ -5,6 +5,8 @@
 .coast{overflow:auto;overscroll-behavior:contain;padding:0 max(16px,calc((100% - 610px)/2)) 20px}
 .cloud-page.coast{color:#fff;background:linear-gradient(#12235133,#12235133 66%,#142344) center top/100% 390px no-repeat,url('../assets/mine-coast.png') center top/100% 390px no-repeat,#142344}
 .mine-scroll{flex:1;min-height:0}
+/* 音乐和熟词本共用内层滚动区，外层分页的触摸限制无法穿过它。保留纵滚和缩放，横滑交给主页。 */
+.uta-mine > .mine-scroll.coast{overflow-x:hidden;overflow-y:auto;touch-action:pan-y pinch-zoom}
 :root[data-uta-background=on] .cloud-page.coast{background:linear-gradient(#0c163759,#101e3de6 390px)}
 :root.uta-refined .android-main[data-demo-route=cloud]{padding:0;max-width:none;height:100vh}
 :root.uta-refined .cloud-page{height:100%;padding-bottom:calc(30px + env(safe-area-inset-bottom))}
@@ -164,6 +166,8 @@
 /* 收藏和新建两行共用整行点击区域，图标与歌单封面对齐。 */
 /* 原 .mine-create button:only-child,.mine-collection button:only-child{width:100%;margin:0} */
 .mine-create button:only-child{width:100%;margin:0}
+/* 自动歌单没有右侧菜单，整行可点，避免套用末尾小按钮的宽度与负边距。 */
+.mine-builtin button:only-child{width:100%;margin:0}
 /* 原箭头 .mine-collection button>svg{color:var(--ref-muted);margin-right:2px} */
 /* 收藏无封面时保留主题色爱心，图片尺寸与自定义歌单一致。 */
 :root.uta-android-font.uta-refined .mine-collection .android-playlist-cover{background:var(--ref-tint);color:var(--ref-accent)}

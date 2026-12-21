@@ -42,4 +42,5 @@
 /* 只调卡片底色alpha，不降低文字透明度；歌词列表仍保留上一轮无白色托底。 */
 /* 原卡片列表不含歌单头部；新增头部沿用壁纸卡片透明度。 */
 /* :root.uta-image-gestures[data-uta-background=on] :is(.refined-shortcuts,.android-library-song,.review-album,.review-unit-card,.review-knowledge-workspace,.review-focus-card,.sentence-inline-analysis) {background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.9))!important} */
-:root.uta-image-gestures[data-uta-background=on] :is(.refined-shortcuts,.android-library-song,.android-playlist-header,.review-album,.review-unit-card,.review-knowledge-workspace,.review-focus-card,.sentence-inline-analysis) {background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.9))!important}
+/* 原卡片列表不含继续学习卡；新增 .refined-continue.study-resume 沿用设置中的卡片透明度。 */
+:root.uta-image-gestures[data-uta-background=on] :is(.refined-shortcuts,.refined-continue.study-resume,.android-library-song,.android-playlist-header,.review-album,.review-unit-card,.review-knowledge-workspace,.review-focus-card,.sentence-inline-analysis) {background:rgba(var(--uta-surface-rgb),var(--uta-card-opacity,.9))!important}

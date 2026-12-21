@@ -39,23 +39,30 @@ export class StudyTransport {
   now() { return (this.options.now || (() => performance.now()))() }
   audio() { return this.options.getAudio?.() }
   select(id) { if (id != null && id !== this.selected) { this.selected = id; this.options.onSelect?.(id) } }
-  configure({ song, audioUrl, enabled }) {
+  // 原 configure({ song, audioUrl, enabled })。初始化直接落在目标句，不调用会启动播放的 playLine。
+  configure({ song, audioUrl, enabled, resume }) {
     this.pause()
     this.song = song
     this.enabled = enabled
     this.hasAudio = Boolean(audioUrl)
-    this.segmentId = song.lines[0]?.id
+    // this.segmentId = song.lines[0]?.id
+    this.segmentId = resume?.lineId ?? song.lines[0]?.id
     this.selected = null
     this.finished = false
-    this.audioTime(0)
+    // this.audioTime(0)
+    const time = resume?.time ?? 0
+    this.audioTime(time)
     const duration = this.hasAudio && Number.isFinite(this.audio()?.duration) ? this.audio().duration : lyricDuration(song.lines)
     // 切歌、离页或时间轴修改都丢弃临时选段，不写入歌曲及学习数据。
     // this.publish({ time: 0, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio })
     this.singleOverride = false
     // 每次重新配置都取消上一首的跟读，数值偏好由播放器单独保存。
-    this.publish({ time: 0, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio, range: null, rangeAnchorId: null,
+    // 原 time: 0，模式沿用上一首。跟唱在本机记录中称为 sing，播放器仍用 continuous。
+    const mode = resume ? (resume.mode === 'sing' ? 'continuous' : 'sentence') : this.state.mode
+    this.publish({ time, mode, playing: false, busy: false, duration, ready: enabled && hasLyricTimeline(song), silent: !this.hasAudio, range: null, rangeAnchorId: null,
       repeat: null, round: 0, gapLeft: null })
-    if (enabled) this.select(song.lines[0]?.id)
+    // if (enabled) this.select(song.lines[0]?.id)
+    if (enabled) this.select(this.segmentId)
   }
   refreshDuration() {
     const duration = this.hasAudio && Number.isFinite(this.audio()?.duration) ? this.audio().duration : lyricDuration(this.song?.lines || [])

@@ -1,3 +1,5 @@
+// 本机回收站二级页复用设置导航与焦点管理。
+import SongTrashPanel from './SongTrashPanel.jsx'
 // 安卓2.0界面整合，旧实现注释对照见android-ui/legacy。
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
@@ -14,13 +16,14 @@ import ResourceSourcesPanel from './ResourceSourcesPanel'
 import useModalScrollLock from '../lib/useModalScrollLock'
 import LearningSettings,{AnkiSettingsPanel} from './LearningSettings'
 
-export default function SettingsDialog({ onClose, onExport, onRestore, onCloudExport, updates, backupBusy, backupError, readingStyle = 'hiragana', onReadingStyleChange, initialTab = 'data', japaneseLevel, teachingMode, onTeachingModeChange }) {
+export default function SettingsDialog({ onRestoreTrash, onClose, onExport, onRestore, onCloudExport, updates, backupBusy, backupError, readingStyle = 'hiragana', onReadingStyleChange, initialTab = 'data', initialDataTab = null, japaneseLevel, teachingMode, onTeachingModeChange }) {
   useModalScrollLock()
   // 原安卓默认直接打开数据管理；现在先显示五个纵向入口。
   // const [tab, setTab] = useState(Capacitor.isNativePlatform() && initialTab === 'reading' ? 'data' : initialTab)
   const [tab, setTab] = useState(Capacitor.isNativePlatform() ? initialTab||null : initialTab)
   // 数据管理先展示云备份与来源管理两个入口，再进入具体功能。
-  const [dataTab, setDataTab] = useState(null)
+  // 原 useState(null) 只进目录。快捷入口也沿用 dataTab → tab → 关闭的返回链。
+  const [dataTab, setDataTab] = useState(tab === 'data' ? initialDataTab : null)
   // 学习复习下单独打开 Anki 配置，返回时仍显示学习设置。
   const [ankiOpen,setAnkiOpen]=useState(false)
   const [draft, setDraft] = useState(loadAiSettings)
@@ -29,12 +32,15 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
   const [message, setMessage] = useState(null)
   const [serverStatus, setServerStatus] = useState(null)
   const dialogRef = useRef(null)
+  useEffect(() => { dialogRef.current?.focus() }, [tab, dataTab])
   const fileRef = useRef(null)
   const controllerRef = useRef(null)
   const isAndroid = Capacitor.isNativePlatform()
   // 原弹窗标题固定为“设置”；安卓进入子页面后改用当前分类名称，数据管理的二级页也显示自身名称。
   // const dialogTitle = '设置'
-  const dialogTitle = !isAndroid || !tab ? '设置' : tab === 'data' ? dataTab === 'webdav' ? 'WebDAV云备份' : dataTab === 'sources' ? '歌曲与歌词来源' : '数据管理' : ({ profile: '个人资料', learning:ankiOpen?'Anki 配置':'学习复习', ai: 'AI服务', theme: '主题设置', about: '关于' })[tab] || '设置'
+  // 原标题映射保留如下。
+//   const dialogTitle = !isAndroid || !tab ? '设置' : tab === 'data' ? dataTab === 'webdav' ? 'WebDAV云备份' : dataTab === 'sources' ? '歌曲与歌词来源' : '数据管理' : ({ profile: '个人资料', learning:ankiOpen?'Anki 配置':'学习复习', ai: 'AI服务', theme: '主题设置', about: '关于' })[tab] || '设置'
+  const dialogTitle = !isAndroid || !tab ? '设置' : tab === 'data' ? dataTab === 'trash' ? '歌曲回收站' : dataTab === 'webdav' ? 'WebDAV云备份' : dataTab === 'sources' ? '歌曲与歌词来源' : '数据管理' : ({ profile: '个人资料', learning:ankiOpen?'Anki 配置':'学习复习', ai: 'AI服务', theme: '主题设置', about: '关于' })[tab] || '设置'
   const closeRef = useRef(onClose)
   // 子页面返回设置目录，目录返回才关闭设置。
   // closeRef.current = onClose
@@ -146,7 +152,9 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
         {/* 安卓数据管理只保留完整的本机云备份。 */}
         {/* 原安卓数据页直接展示 WebDavPanel；现在先选择具体分类。 */}
         {/* {isAndroid && <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/>} */}
-        {isAndroid && (dataTab === 'webdav' ? <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/> : dataTab === 'sources' ? <ResourceSourcesPanel/> : <nav className="settings-directory data-directory" aria-label="数据管理分类"><button type="button" onClick={()=>setDataTab('webdav')}><Database size={22}/><span>WebDAV 云同步</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('sources')}><Languages size={22}/><span>歌曲与歌词来源</span><ChevronRight size={20}/></button></nav>)}
+        {/* 原数据管理入口（保留对照）：{isAndroid && (dataTab === 'webdav' ? <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/> : dataTab === 'sources' ? <ResourceSourcesPanel/> : <nav className="settings-directory data-directory" aria-label="数据管理分类"><button type="button" onClick={()=>setDataTab('webdav')}><Database size={22}/><span>WebDAV 云同步</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('sources')}><Languages size={22}/><span>歌曲与歌词来源</span><ChevronRight size={20}/></button></nav>)} */}
+        {/* 新增安卓本机回收站。 */}
+        {isAndroid && (dataTab === 'trash' ? <SongTrashPanel onRestore={onRestoreTrash}/> : dataTab === 'webdav' ? <WebDavPanel onCreateBackup={onCloudExport} onRestore={onRestore}/> : dataTab === 'sources' ? <ResourceSourcesPanel/> : <nav className="settings-directory data-directory" aria-label="数据管理分类"><button type="button" onClick={()=>setDataTab('webdav')}><Database size={22}/><span>WebDAV 云同步</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('sources')}><Languages size={22}/><span>歌曲与歌词来源</span><ChevronRight size={20}/></button><button type="button" onClick={()=>setDataTab('trash')}><Database size={22}/><span>歌曲回收站</span><ChevronRight size={20}/></button></nav>)}
         {/* 安卓同样展示备份解析错误，避免下载完成但预览失败时没有任何反馈。 */}
         {isAndroid && dataTab === 'webdav' && backupError && <p className="settings-message error" role="alert">{backupError}</p>}
       </div> : <form className="settings-content" onSubmit={save}>
