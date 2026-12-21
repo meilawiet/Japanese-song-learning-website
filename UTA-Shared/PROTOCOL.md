@@ -4,7 +4,7 @@
 
 - 依次写入 UTF-8 标记 UTA-CLOUD-BACKUP 加 LF、4 字节小端头长度、UTF-8 JSON 头、学习核心、可选头像。长度按字节计。外层 version=3，catalog.version=2，歌曲在 catalog.songs，coreSize 与 avatarSize 必须与实际一致。
 - 核心标记 UTA-LEARNING-BACKUP 加 LF，同样使用 4 字节小端长度和 JSON。跨端核心 version=1，songs 为空数组。音频单独保存并按需下载。拒绝损坏或不支持的格式，不把错误当作空库。
-- 默认导歌按歌曲 ID 追加，本地已有歌曲和进度保留。旧版异号同曲存在重复风险。支持 S2 的客户端在预览时进一步检查音频或歌词身份。只添加新歌与整份恢复是不同操作。
+- 日常导歌保留本地已有歌曲与学习记录，按 S2 检查编号、原音频摘要或纯歌词全文身份；异号同曲映射到本机编号，证据不足的疑似同曲跳过提示。旧客户端仅按 ID 时仍有重复风险。当前双端日常 UI 只添加新歌，不要求合并记录按钮；整份恢复限历史备份单独确认。
 - [完整格式与字段说明](https://github.com/meilawiet/Japanese-song-learning-website/blob/c9979b0fa2e13bc8e12b79eda385b548c6d11bb5/docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md)
 
 ## 代码入口
@@ -17,8 +17,12 @@ Windows-exe 的 src/lib/desktopCrossPlatform.js 负责 listCrossPlatformSnapshot
 
 [S1 云同步调度规范](tasks/S1.md) 只在客户端增加检查点与调度选项，不升级快照格式。
 
-[S2 合并协议](tasks/S2.md) 在 v3 头上增加可选 syncV2（内部 version=1）。缺失时按旧快照读取，只补充明确的掌握记录。撤销、熟词和歌单需要两端都支持扩展。
+[S2 合并协议](tasks/S2.md) 在 v3 头上增加可选 syncV2（内部 version=1）。缺失时按旧快照读取；内核合并仅补充明确的掌握记录。撤销、熟词和歌单的协议合并需要两端都支持扩展。扩展读写、校验与合并内核（tests/s2.mjs）继续兼容，不能把 UI 移除合并入口理解为删除 syncV2 字段；后续开放 UI 另行决策。
 
 ## S3 来源与恢复
 
 快照主版本不变。按 [S3](tasks/S3.md) 使用带随机安装来源的时间文件名、设备本地校验回执和条件清理。旧版与未知来源只读保留。
+
+## 当前调度与 UI 行为
+
+安卓 2.2.0 前台最后编辑后 15 秒检查，空闲 600 秒检查，上传中新编辑排队补传。退出不弹窗、不阻塞，待传 outbox 保存在本机。未处理快照若无新编号且无异号疑似重复，成功下载解析后自动略过并推进游标；全部略过并上传后清零旧 pending。发现新歌或疑似重复仍暂停自动上传并核对。上述为客户端行为，外层 v3 / 目录 v2 / 核心 v1 + 可选 syncV2(version=1) 不变。Windows 接入及双端联调待验。

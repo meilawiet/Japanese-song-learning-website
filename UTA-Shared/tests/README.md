@@ -26,6 +26,8 @@ Windows 客户端把最后的 android 改成 windows。脚本按当前工作目�
 
 ## S2 行为检查
 
+此处 merge=true 与 preview 的合并摘要检查针对保留的协议及内核兼容，不要求日常同步界面提供合并按钮；日常 UI 仅添加新歌、保留本机学习记录。
+
 安卓执行 node "$shared/UTA-Shared/tests/s2.mjs" android。Windows 执行 node "$shared/UTA-Shared/tests/s2.mjs" ./tests/windowsMergeAdapter.mjs。路径指向 Windows 工作区自身的适配文件，调用生产逻辑，禁止用固定结果代替实现。
 
 - 导出 WORD_KEY、PLAYLISTS_STORAGE_KEY 和 BACKUP_STORAGE_KEYS.progress 三个测试存储键。测试使用 getItem、setItem、removeItem 和 JSON 文本，实际桌面数据库可用适配层转换。
