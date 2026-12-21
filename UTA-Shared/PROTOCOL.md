@@ -26,3 +26,7 @@ Windows-exe 的 src/lib/desktopCrossPlatform.js 负责 listCrossPlatformSnapshot
 ## 当前调度与 UI 行为
 
 安卓 2.2.0 前台最后编辑后 15 秒检查，空闲 600 秒检查，上传中新编辑排队补传。退出不弹窗、不阻塞，待传 outbox 保存在本机。未处理快照若无新编号且无异号疑似重复，成功下载解析后自动略过并推进游标；全部略过并上传后清零旧 pending。发现新歌或疑似重复仍暂停自动上传并核对。上述为客户端行为，外层 v3 / 目录 v2 / 核心 v1 + 可选 syncV2(version=1) 不变。Windows 接入及双端联调待验。
+
+## 可选统计字段（安卓 2.2.1）
+
+v3 JSON 头部新增可选字段 `studyStats: { version: 1, totalMs, days }`，与 `profile` / `chats` / `ai` / `recent` 同级；`totalMs` 为非负安全整数，`days` 为最多 20000 个 `YYYY-MM-DD` 字符串，存在但损坏时拒绝，外层 v3 / 目录 v2 / 核心 v1 / syncV2 v1 版本号不变。安卓仅在整份覆盖恢复时还原该字段并纳入写前恢复点回滚，缺失时保留本机统计，日常只添加新歌不修改统计；老客户端或尚未实现的 Windows 端可安全忽略该字段，Windows 往返尚未验证。
