@@ -55,8 +55,8 @@ function pickRelease(releases, current, providerId = 'github') {
           size: sizes.every(Boolean) ? sizes.reduce((sum, size) => sum + size, 0) : 0, checksumUrl: assets.get(fullName + '.sha256')?.browser_download_url || null };
       }
     }
-    if (!full) continue;
     const patch = assets.has(patchName) && assets.has(patchName + '.sha256') ? descriptor(patchName, assets.get(patchName)) : null;
+    if (!full && !patch) continue;
     return { version, releaseId: release.id, notes: typeof release.body === 'string' ? release.body.slice(0, 4000) : '', full, patch };
   }
   return null;
@@ -89,7 +89,7 @@ async function checkSources(current, { fetchImpl = fetch, timeoutMs = 8000 } = {
   const latest = available.reduce((best, item) => compareVersions(item.version, best.version) > 0 ? item : best);
   // Compare both mirrors before preferring Gitee, so a delayed mirror cannot hide a newer release.
   const matching = available.filter(item => item.version === latest.version);
-  const fullCandidates = matching.map(item => item.full).filter(item => item.checksumUrl);
+  const fullCandidates = matching.map(item => item.full).filter(item => item?.checksumUrl);
   const patchCandidates = matching.map(item => item.patch).filter(Boolean);
   return { notices, release: { version: latest.version, notes: matching[0].notes || latest.notes,
     full: fullCandidates[0] || matching[0].full, patch: patchCandidates[0] || null, fullCandidates, patchCandidates } };

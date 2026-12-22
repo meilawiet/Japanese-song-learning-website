@@ -305,6 +305,14 @@ class ExplainSentenceBatchRequest(BaseModel):
     lines: list[SentenceContextLine] = Field(min_length=1, max_length=8)
 
 
+class SplitLyricTranslationRequest(BaseModel):
+    first: str = Field(min_length=1, max_length=500)
+    second: str = Field(min_length=1, max_length=500)
+    original_translation: str = Field(default="", max_length=1000)
+    previous_line: str = Field(default="", max_length=500)
+    next_line: str = Field(default="", max_length=500)
+
+
 @lru_cache(maxsize=1)
 def get_tokenizer():
     return dictionary.Dictionary().create()
@@ -824,6 +832,29 @@ def explain_sentences_with_ai(payload: ExplainSentenceBatchRequest, request: Req
             AI_CACHE.pop(ai_cache_key("explain-sentences-v1", ai_input, provider_from_request(request)), None)
         raise HTTPException(status_code=502, detail="AI 未返回可用的整句解析，请稍后重试。")
     return {"explanations": explanations, "requested_count": len(payload.lines)}
+
+
+@app.post("/api/ai/translate-split-lyric")
+def translate_split_lyric(payload: SplitLyricTranslationRequest, request: Request) -> dict[str, str]:
+    ai_input = payload.model_dump()
+    config = provider_from_request(request)
+    action = "translate-split-lyric-v1"
+    result = call_deepseek_json(
+        action,
+        "Translate the two consecutive parts of one song lyric into concise Simplified Chinese. "
+        "Use neighboring lyrics and the old translation only as context. Translate first and second "
+        "separately, preserving the meaning of the whole expression without repeating the whole "
+        "translation in both parts. Keep incomplete phrases incomplete when appropriate. "
+        'Return only JSON with string fields "first" and "second", in their given order.',
+        ai_input, client_host=client_host(request), config=config, max_tokens=650, thinking="disabled",
+    )
+    first = text_field(result.get("first"), limit=500)
+    second = text_field(result.get("second"), limit=500)
+    if not first or not second:
+        with AI_CACHE_LOCK:
+            AI_CACHE.pop(ai_cache_key(action, ai_input, config), None)
+        raise HTTPException(status_code=502, detail="AI 未返回两句可用译文，请重试或手动填写。")
+    return {"first": first, "second": second}
 
 
 @app.post("/api/ai/explain-selection")

@@ -44,6 +44,11 @@ const webDav = new DesktopWebDav({ dataDir, safeStorage, progress: value => {
 const webDavReady = webDav.initialize();
 ipcMain.handle('uta:webdav', async (event, action, payload) => {
   trustedSnapshotCaller(event); await webDavReady;
+  // Persist the pending receipt before sending a snapshot, and restored state
+  // before retiring its recovery marker.
+  if ((action === 'upload' && payload?.name?.endsWith('.uta-backup')) || action === 'restoreFinish') {
+    event.sender.session.flushStorageData();
+  }
   return webDav.invoke(action, payload);
 });
 ipcMain.handle('uta:lyrics:request', async (event, payload) => {
@@ -191,6 +196,9 @@ function createWindow() {
   mainWindow = new BrowserWindow({ width: 1360, height: 900, minWidth: 1000, minHeight: 680, show: false,
     title: 'UTA · 日语歌学习', backgroundColor: '#f4f6f9', titleBarStyle: 'hidden', titleBarOverlay: { color: '#edf1f7', symbolColor: '#42516a', height: 42 }, autoHideMenuBar: true, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  const syncVisibility = () => mainWindow?.webContents.send('uta:sync-visible', mainWindow.isVisible() && !mainWindow.isMinimized());
+  for (const event of ['hide','show','minimize','restore']) mainWindow.on(event, syncVisibility);
+  mainWindow.webContents.on('did-finish-load', syncVisibility);
   // Route desktop shortcuts before Chromium handles them, including hidden-menu windows.
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return;

@@ -11,9 +11,12 @@ import { useDesktopUnsavedDraft } from '../lib/useDesktopUnsavedDraft'
 import { formatLyricTime, parseLyricTime, reorderEditedLyricTimes, shiftLyricTime } from '../lib/lyricTiming'
 import { lyricRangeBounds } from '../lib/lyricRange'
 import LyricSegmentationDialog from './LyricSegmentationDialog'
+import LyricSplitEditor from './LyricSplitEditor'
 
 // 单句编辑同时提供词典重注音和逐词人工读音，适配歌手使用的特殊读法。
-export default function LyricLineEditor({ song, line, annotation, corrections, hiddenReadings = {}, desktop = false, audioDuration = null, segmentationSuggestion = null, draftOnly = false, onSave, onClose }) {
+export default function LyricLineEditor({ song, line, annotation, corrections, hiddenReadings = {}, desktop = false,
+  audioDuration = null, audioUrl, volume = 1, segmentationSuggestion = null, draftOnly = false, onSave, onClose, onSplit, onUndoSplit }) {
+  const [splitOpen, setSplitOpen] = useState(false)
   const [tab, setTab] = useState(segmentationSuggestion || draftOnly ? 'reading' : 'text')
   const [confirmLeave, setConfirmLeave] = useState(false)
   const formRef = useRef(null)
@@ -135,6 +138,9 @@ export default function LyricLineEditor({ song, line, annotation, corrections, h
     } catch (reason) { setError(reason.message) }
   }
 
+  if (splitOpen) return <LyricSplitEditor song={song} line={line} annotation={annotation} audioUrl={audioUrl}
+    audioDuration={audioDuration} volume={volume} onSave={onSplit} onRestore={onUndoSplit} onBack={() => setSplitOpen(false)} onClose={onClose}/>
+
   return <div className="line-editor-backdrop" onClick={close}><form ref={formRef} className={`line-editor${desktop ? " desktop-line-refresh" : ""}`} role="dialog" aria-modal={!segmentationOpen} aria-labelledby="line-editor-title" onClick={(event) => event.stopPropagation()} onSubmit={save} onKeyDown={event => {
       if (!draftOnly || event.key !== 'Escape' || busy || confirmLeave) return
       event.preventDefault()
@@ -142,7 +148,11 @@ export default function LyricLineEditor({ song, line, annotation, corrections, h
       else close()
     }}>
     <header><div><small>{song.title}</small><h2 id="line-editor-title">{draftOnly ? '分词与读音' : '编辑这一句'} <small className="editor-draft-state" role="status">{dirty ? "未保存" : "草稿未修改"}</small></h2></div><button type="button" disabled={busy} onClick={close} aria-label="关闭歌词编辑"><X size={20} /></button></header>
-    {desktop && !draftOnly && <nav className="line-editor-tabs" aria-label="单句编辑任务">{[['text','原文与译文'],['reading','分词与读音'],['time','起止时间']].map(([id,label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}</nav>}
+    {desktop && !draftOnly && <nav className="line-editor-tabs" aria-label="单句编辑任务">{[['text','原文与译文'],['reading','分词与读音'],['time','起止时间']].map(([id,label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}{onSplit && <button type="button" disabled={busy} onClick={() => {
+      if (dirty) { setError('请先保存当前单句的修改，再打开分句。'); return }
+      setError('')
+      setSplitOpen(true)
+    }}>分句</button>}</nav>}
     <div className="line-editor-scroll">
     {desktop && <div className="line-editor-live" aria-label="本句草稿预览">{text.trim() === annotatedText ? <div className="auto-lyric word-aligned word-aligned-both">{tokens.map(token => <WordReading key={token.index} token={token} reading={readings[token.index] || ''} hidden={Boolean(hidden[token.index])} corrected={readings[token.index] !== token.reading}/>)}</div> : <><p lang="ja">{text}</p><small>原文已变化，旧注音不再用于预览；请重新注音后核对。</small></>}{translation && <p className="translation">{translation}</p>}</div>}
     <section hidden={desktop && tab !== 'text'}>    <label className="line-editor-lyric">日文歌词<textarea aria-label="日文歌词" value={text} lang="ja" maxLength={500} disabled={busy} onChange={(event) => setText(event.target.value)} /></label>

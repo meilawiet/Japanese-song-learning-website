@@ -98,7 +98,7 @@ function registerUpdateHandlers({ app, ipcMain, mainWindow, home, dataDir, versi
         } catch (error) {
           log(`Incremental update unavailable: ${error.message}`);
           if (fs.existsSync(stage)) await fsp.rm(stage, { recursive: true, force: true });
-          if (!releaseInfo.full.checksumUrl) throw error;
+          if (!releaseInfo.full?.checksumUrl) throw error;
           progress({ phase: 'fallback', percent: 0, reason: error.message });
         }
       }

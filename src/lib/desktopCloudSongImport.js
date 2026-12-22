@@ -1,9 +1,11 @@
+import { MERGE_KEY, MERGE_KEYS, captureMerge, planMerge, validateMerge } from './desktopMerge.js'
+import { identifySongs, localAudioHashes } from './desktopCloudIdentity.js'
 import { BACKUP_STORAGE_KEYS, checkState } from './learningBackup.js'
 import { appendCloudSongs, removeInterruptedCloudSongs, loadLocalSongs } from './localSongStore.js'
 
 const SONG_PROGRESS_MAPS = ['learnedBySong', 'lyricSnapshots', 'lyricEditsBySong', 'songSettings']
 const SONG_LEARNING_MAPS = ['annotations', 'aiReviews', 'sentenceExplanations', 'artworkOverrides']
-const STORAGE_KEYS = Object.values(BACKUP_STORAGE_KEYS)
+const STORAGE_KEYS = [...Object.values(BACKUP_STORAGE_KEYS), ...MERGE_KEYS]
 const JOURNAL_DB = 'uta-desktop-song-import'
 const JOURNAL_STORE = 'rollback'
 const JOURNAL_KEY = 'pending'
@@ -76,8 +78,10 @@ async function rollbackImport(journal) {
   // Only remove records created by this operation. Other library writes may
   // have created a record with the same ID before an interrupted insert.
   await removeInterruptedCloudSongs(journal.ids, journal.id)
-  for (const { key, before, after } of journal.changes) {
-    if (localStorage.getItem(key) !== after) continue
+  // Release quota before restoring values. A null key may be an interrupted rollback.
+  for(const {key,after} of journal.changes)if(localStorage.getItem(key)===after)localStorage.removeItem(key)
+  for (const { key, before } of journal.changes) {
+    if (localStorage.getItem(key) !== null) continue
     if (before === null) localStorage.removeItem(key)
     else localStorage.setItem(key, before)
   }
@@ -95,8 +99,11 @@ export async function recoverInterruptedCloudSongImport() {
   await rollbackImport(journal)
 }
 
-export function readCloudImportStorage(localState) {
-  const before = Object.fromEntries(STORAGE_KEYS.map(key => [key, localStorage.getItem(key)]))
+export function readCloudImportStorage(localState={
+  progress:{learnedBySong:{},reviewItems:[],favoriteSongIds:[],corrections:{},meaningOverrides:{}},
+  annotations:{},aiReviews:{},sentenceExplanations:{},artworkOverrides:{}
+}, storage=localStorage) {
+  const before = Object.fromEntries(STORAGE_KEYS.map(key => [key, storage.getItem(key)]))
   const current = { ...localState }
   try {
     for (const [field, key] of Object.entries(BACKUP_STORAGE_KEYS)) {
@@ -115,23 +122,73 @@ export function readCloudImportStorage(localState) {
   return { before, current }
 }
 
-export async function importNewCloudSongs(inspection, { before, current }, { signal, report = () => {} } = {}) {
-  if (!inspection.cloudCatalog) throw new Error('此文件不是跨端快照 v3。')
+export async function importCloudSongs(inspection, options={}) {
+  const {storage=localStorage,loadSongs=loadLocalSongs,signal,digest,expected,merge,preview,replaceSongs,report=()=>{}}=options
+  const {before,current}=options.local || readCloudImportStorage(undefined,storage)
+  if(!inspection.cloudCatalog) throw Error('此文件不是跨端快照 v3。')
   signal?.throwIfAborted()
-  const localSongs = await loadLocalSongs()
-  if (localSongs.some(song => !song || typeof song.id !== 'string' || !song.id || !Array.isArray(song.lines))) {
-    throw new Error('本机歌曲库中有无法读取的歌曲，未导入。')
+  const localSongs=await loadSongs()
+  const remote=inspection.catalogSongs
+  const hashes=await localAudioHashes(localSongs,remote,digest)
+  const identity=identifySongs(localSongs,remote,hashes)
+  const records=identity.added, ids=records.map(x=>x.id)
+  const skipped=remote.length-records.length
+  const state=mergeNewCloudSongLearning(current,inspection.manifest,ids)
+  // A partial annotation cache cannot prove the identity of every line.
+  // Bootstrap missing lyric snapshots directly from newly validated records.
+  if(records.length){
+    state.progress.lyricSnapshots={...state.progress.lyricSnapshots}
+    for(const song of records)state.progress.lyricSnapshots[song.id]??={
+      lines:song.lines.map(({id,text})=>({id,text}))
+    }
   }
-  const records = newCloudSongs(inspection.catalogSongs, localSongs.map(song => song.id))
-  const skipped = inspection.catalogSongs.length - records.length
-  if (!records.length) return { records, skipped, pending: 0 }
-
-  const ids = records.map(song => song.id)
-  const state = mergeNewCloudSongLearning(current, inspection.manifest, ids)
-  const changes = Object.entries(BACKUP_STORAGE_KEYS).flatMap(([field, key]) => {
-    const after = JSON.stringify(state[field])
-    return after === JSON.stringify(current[field]) ? [] : [{ key, before: before[key], after }]
-  })
+  const songs=[...localSongs,...records]
+  // Freeze the revision store used by planning. Check it again before writing.
+  const snapshot={getItem:k=>before[k]??null}
+  const plan=planMerge(songs,state.progress,inspection,identity,snapshot)
+  const fingerprint=JSON.stringify([before,localSongs.map(s=>[s.id,s.title,s.artist,s.lines,hashes.get(s.id)]),ids,plan.writes,plan.summary])
+  const token=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint)))).join('.')
+  const summary={added:records.length,ids,skipped,matched:identity.matched,conflicts:identity.conflicts,merge:plan.summary,token}
+  if(preview)return summary
+  if(expected && token!==expected.token) throw Error('资料已变化，请重新预览后再操作。')
+  if(!records.length && !merge)return {...summary,records,state,pending:0}
+  const writes={}
+  if(merge){
+    state.progress.learnedBySong=plan.learnedBySong
+    Object.assign(writes,plan.writes)
+  }else if(inspection.extras?.syncV2){
+    const incoming=inspection.extras.syncV2.lines.filter(x=>ids.includes(x.song)&&!current.progress.learnedBySong?.[x.song])
+    const evidence=captureMerge(songs,state.progress,snapshot)
+    const index=new Map(evidence.lines.map(x=>[JSON.stringify([x.song,x.line]),x]))
+    for(const row of incoming)index.set(JSON.stringify([row.song,row.line]),row)
+    evidence.lines=[...index.values()]
+    writes[MERGE_KEY]=JSON.stringify(validateMerge(evidence,songs,state.progress))
+  }
+  checkState(structuredClone(state))
+  for(const [field,key] of Object.entries(BACKUP_STORAGE_KEYS)){
+    const after=JSON.stringify(state[field])
+    if(after!==JSON.stringify(current[field]))writes[key]=after
+  }
+  const changes=Object.entries(writes).filter(([key,value])=>value!==before[key])
+    .map(([key,after])=>({key,before:before[key],after}))
+  const changed=()=>STORAGE_KEYS.some(key=>storage.getItem(key)!==before[key])
+  if(changed())throw Error('本机学习资料刚有变化，请重新预览。')
+  // The desktop store uses its durable append journal. Alternate stores
+  // support atomic replacement of their song array and the same write set.
+  if(replaceSongs){
+    try{
+      if(records.length)await replaceSongs(songs)
+      for(const {key,after} of changes)storage.setItem(key,after)
+    }catch(error){
+      if(records.length)await replaceSongs(localSongs)
+      for(const {key,before,after} of changes)if(storage.getItem(key)===after){
+        if(before===null)storage.removeItem(key)
+        else storage.setItem(key,before)
+      }
+      throw error
+    }
+    return {...summary,state,records}
+  }
   const journal = { id: crypto.randomUUID(), ids, changes }
   signal?.throwIfAborted()
   report({ phase: '保存导入恢复记录' })
@@ -144,7 +201,7 @@ export async function importNewCloudSongs(inspection, { before, current }, { sig
   try {
     signal?.throwIfAborted()
     report({ phase: '正在添加新歌，请勿关闭程序', committing: true })
-    await appendCloudSongs(records, journal.id)
+    if(records.length)await appendCloudSongs(records, journal.id)
     if (STORAGE_KEYS.some(key => localStorage.getItem(key) !== before[key])) {
       throw new Error('本机学习资料刚有变化，请重新预览快照后再导入。')
     }
@@ -161,5 +218,5 @@ export async function importNewCloudSongs(inspection, { before, current }, { sig
     throw new Error('新歌导入失败，已恢复原有歌曲和学习资料。' + (error.name === 'QuotaExceededError'
       ? ' 本机存储空间不足。' : error.message ? ' ' + error.message : ''), { cause: error })
   }
-  return { records, state, skipped, pending: records.filter(song => song.cloudPending).length }
+  return { ...summary, records, state, skipped, pending: records.filter(song => song.cloudPending).length }
 }

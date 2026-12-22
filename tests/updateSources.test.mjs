@@ -18,6 +18,24 @@ function release(provider, { releaseVersion = version, split = false, withPatch 
   return { tag_name: 'windows-v' + releaseVersion, assets: names.map(name => ({ name, size: 50, browser_download_url: url(provider, name, releaseVersion) })) }
 }
 const json = value => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
+test('patch-only releases require a matching base and checksum on each mirror', async () => {
+  const delta = provider => {
+    const item = release(provider)
+    item.assets = item.assets.filter(asset => asset.name.startsWith(patch))
+    return item
+  }
+  const result = await sources.checkSources('1.2.4', {
+    fetchImpl: async request => json([delta(request.includes('gitee.com') ? 'gitee' : 'github')]),
+  })
+  assert.deepEqual(result.release.patchCandidates.map(item => item.provider), ['gitee', 'github'])
+  assert.deepEqual(result.release.fullCandidates, [])
+  assert.equal(result.release.full, null)
+  const item = delta('github')
+  assert.equal(sources.pickRelease([item], '1.2.3'), null)
+  item.assets.pop()
+  assert.equal(sources.pickRelease([item], '1.2.4'), null)
+})
+
 async function fixture() {
   const folder = await fs.mkdtemp(path.join(temporary, 'update-sources-'))
   const filename = path.join(folder, full), content = Buffer.from('verified original update payload')

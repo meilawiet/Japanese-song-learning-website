@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { captureScrollPosition, restoreScrollPosition, keepRowInView } from '../lib/desktopEditPosition'
 import { PLAYBACK_RATES } from '../lib/playbackRate'
-import { BookOpenCheck, Mic2, Library, RotateCcw, Settings, FolderOpen, Music2, Search, Upload, Heart, Play, Pause, Pencil, Image, Trash2, ChevronRight, SkipBack, SkipForward, Volume2, ListTodo, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MoreHorizontal, X } from 'lucide-react'
+import { Cloud, BookOpenCheck, Mic2, Library, RotateCcw, Settings, FolderOpen, Music2, Search, Upload, Heart, Play, Pause, Pencil, Image, Trash2, ChevronRight, SkipBack, SkipForward, Volume2, ListTodo, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, MoreHorizontal, X } from 'lucide-react'
 import DesktopResizeHandle from './DesktopResizeHandle'
 import DesktopPane from './DesktopPane'
 import DesktopSongTitle from './DesktopSongTitle'
@@ -140,6 +140,6 @@ export function DesktopPlayer({ song, artwork, available, playing, currentTime, 
   return <section className="desktop-player" aria-label="播放控制"><div className="desktop-player-song"><Cover song={song} artwork={artwork}/><div><b>{song.title}</b><span>{available ? song.artist : '未导入音频 · 可继续学习歌词'}</span></div></div><div className="desktop-player-center"><div className="desktop-player-buttons"><button type="button" disabled={!available} aria-label="播放上一句" onClick={onPrevious}><SkipBack size={17}/></button><button className="desktop-play" type="button" disabled={!available} aria-label={playing ? '暂停歌曲' : '播放歌曲'} onClick={onToggle}>{playing ? <Pause size={19} fill="currentColor"/> : <Play size={19} fill="currentColor"/>}</button><button type="button" disabled={!available} aria-label="播放下一句" onClick={onNext}><SkipForward size={17}/></button></div><div className="desktop-seek"><span>{time(currentTime)}</span><input aria-label="播放进度" type="range" min="0" max={duration || 1} step="0.1" value={Math.min(currentTime, duration || 0)} disabled={!available || !duration} onChange={e => onSeek(Number(e.target.value))}/><span>{time(duration)}</span></div></div><div className="desktop-player-options"><select aria-label="歌曲播放速度" value={rate} onChange={e => onRate(Number(e.target.value))}>{PLAYBACK_RATES.map(r => <option key={r} value={r}>{r}×</option>)}</select><Volume2 size={17}/><input type="range" min="0" max="1" step="0.01" value={volume} onChange={e => onVolume(Number(e.target.value))} aria-label="音量"/></div></section>
 }
 
-export function DesktopStatusBar({ error }) {
-  return <div className="desktop-statusbar"><span><i/>{error || '本地注音与词典已就绪'}</span><span>UTA · Windows x64</span></div>
+export function DesktopStatusBar({ error, sync }) {
+  return <div className="desktop-statusbar"><span><i/>{error || '本地注音与词典已就绪'}</span>{sync && <span role="status"><Cloud size={14}/> {sync}</span>}<span>UTA · Windows x64</span></div>
 }

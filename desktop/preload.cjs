@@ -3,6 +3,11 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('utaDesktop', Object.freeze({
   platform: 'windows',
   webDav: (action, payload) => ipcRenderer.invoke('uta:webdav', action, payload),
+  onSyncVisibility: callback => {
+    const listener = (_event, visible) => callback(visible);
+    ipcRenderer.on('uta:sync-visible', listener);
+    return () => ipcRenderer.removeListener('uta:sync-visible', listener);
+  },
   onWebDavProgress: callback => {
     const listener = (_event, value) => callback(value);
     ipcRenderer.on('uta:webdav:progress', listener);

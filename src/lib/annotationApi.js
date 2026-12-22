@@ -65,6 +65,10 @@ export function explainSentenceBatchWithAi(lines, signal) {
   return postAi('/api/ai/explain-sentences', { lines }, undefined, signal)
 }
 
+export function translateSplitLyricWithAi(payload, signal) {
+  return postAi('/api/ai/translate-split-lyric', payload, undefined, signal)
+}
+
 export async function getAiStatus(signal) {
   // 手机没有默认电脑服务；设置页显示本机的 AI 配置状态。
   if (Capacitor.isNativePlatform()) {

@@ -56,3 +56,11 @@
   .cross-platform-panel li { flex-wrap:wrap; }
   .cross-platform-panel li > div { flex-basis:65%; }
 }
+
+.sync-history,.sync-retention { margin:12px 0; padding:12px 14px; border:1px solid var(--line); border-radius:8px; line-height:1.8; }
+.sync-history>div { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.sync-history summary,.sync-retention summary { cursor:pointer; color:var(--ink); font-weight:600; }
+.sync-retention[open] summary { margin-bottom:10px; }
+.cross-platform-config .sync-retention input[type=number] { width:6em; }
+.sync-history>details>button { color:var(--orange); }
+.cross-platform-snapshots li>div { min-width:0; flex:1; overflow-wrap:anywhere; }

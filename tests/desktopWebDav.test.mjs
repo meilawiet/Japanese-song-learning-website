@@ -269,3 +269,59 @@ test('unreadable recovery journal is explicit and does not get silently discarde
     assert.equal(await fs.readFile(f.native.recoveryFile, 'utf8'), '{broken')
   } finally { await f.close() }
 })
+
+test('S3 native prune requires the original strong tag, SHA-256 and installation source', async () => {
+  const bytes=Buffer.from('synthetic snapshot')
+  let tag='"v1"', status=204
+  const f=await fixture((request,response)=>{
+    if(request.method==='GET'){
+      response.writeHead(200,{ETag:tag})
+      response.end(bytes)
+    }else{
+      response.writeHead(status)
+      response.end()
+    }
+  })
+  try{
+    const id=await f.native.invoke('owner')
+    const name='UTA-2026-12-16T10-00-00-000Z-'+id+'-01234567.uta-backup'
+    const receipt={verified:true,etag:tag,sha256:digest(bytes),size:bytes.length}
+    const prune=(extra={},target=name)=>f.native.invoke('pruneSnapshot',{name:target,receipt:{...receipt,...extra},config:settings})
+    for(const target of ['UTA-legacy.uta-backup',name.replace(id,'a'+id.slice(1)),audioRef(bytes).name])await assert.rejects(prune({},target))
+    for(const extra of [{etag:'W/"v1"'},{verified:false},{pinned:true},{quarantined:true}])await assert.rejects(prune(extra))
+    assert.equal(f.requests.length,0)
+    await assert.rejects(prune({sha256:'0'.repeat(64)}))
+    tag='"v2"'
+    await assert.rejects(prune())
+    assert.ok(f.requests.every(r=>r.method==='GET'))
+    tag='"v1"'
+    for(const code of [412,202,500]){
+      status=code
+      await assert.rejects(prune())
+    }
+    status=204
+    await prune()
+    assert.ok(f.requests.every(r=>r.headers['if-match']===tag))
+    assert.deepEqual(f.requests.slice(-2).map(r=>r.method),['GET','DELETE'])
+    assert.equal(f.native.sessions.size,0)
+  }finally{await f.close()}
+})
+
+test('S3 rejects a changed recovery file and never persists a temporary API key',async()=>{
+  const f=await fixture()
+  try{
+    const name='UTA-before-restore-2026-10-27T00-00-00-000Z-0123456789abcdef.uta-backup'
+    await fs.mkdir(f.native.snapshotDirectory,{recursive:true})
+    const dest=path.join(f.native.snapshotDirectory,name)
+    await fs.writeFile(dest,'synthetic')
+    await f.native.invoke('restoreBegin',{name,autoRecover:true,ai:{api_key:'test-only',rememberKey:false}})
+    assert.equal((await f.native.invoke('loadRecoveryAi')).api_key,'')
+    const recovered=await f.native.invoke('openRecovery')
+    await assert.rejects(f.native.invoke('upload',{config:settings,id:recovered.id,name}))
+    await f.native.invoke('release',recovered)
+    assert.equal(await fs.readFile(dest,'utf8'),'synthetic')
+    await fs.writeFile(dest,'changed')
+    await assert.rejects(f.native.invoke('openRecovery'),/校验失败/)
+    assert.ok(await f.native.invoke('recoveryStatus'))
+  }finally{await f.close()}
+})

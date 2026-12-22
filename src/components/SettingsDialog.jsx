@@ -205,7 +205,7 @@ export default function SettingsDialog({ onClose, onExport, onRestore, onCloudEx
       </div> : tab === 'data' ? <div className="settings-content" key={isDesktop ? dataSection : undefined}>
         {isDesktop && <div className="desktop-data-sections" role="group" aria-label="数据管理分类">
           <button type="button" aria-pressed={dataSection === 'local'} onClick={() => { if (dataSection !== 'local') requestNavigation(() => setDataSection('local')) }}>本地备份</button>
-          <button type="button" aria-pressed={dataSection === 'cross'} onClick={() => { if (dataSection !== 'cross') requestNavigation(() => setDataSection('cross')) }}>跨端互通</button>
+          <button type="button" aria-pressed={dataSection === 'cross'} onClick={() => { if (dataSection !== 'cross') requestNavigation(() => setDataSection('cross')) }}>云同步</button>
         </div>}
         {isDesktop && dataSection === 'cross' && <DesktopCrossPlatformPanel ref={childDraft} onCollect={onCrossCollect} onRestore={onCrossRestore} onAudioReady={onCrossAudioReady} autoUploadStatus={desktopAutoUpload} pendingUploads={pendingDesktopUploads} onSongsUploaded={onDesktopSongsUploaded} onBusyChange={setChildBusy} externalBusy={Boolean(backupBusy)}/>}
         {/* 安卓端按用户要求暂时移除网站导入导出入口；网页端保留原数据管理。 */}

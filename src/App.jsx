@@ -1,3 +1,5 @@
+import DesktopWordCorrection from './components/DesktopWordCorrection'
+import { DesktopSentenceAnalysis, DesktopWordDetails } from './components/DesktopStudyDetails'
 import UnsavedChangesDialog from './components/UnsavedChangesDialog'
 import DesktopPane from './components/DesktopPane'
 import DesktopAiReviewPanel from './components/DesktopAiReviewPanel'
@@ -8,6 +10,7 @@ import DesktopTaskPanel from './components/DesktopTaskPanel'
 import DesktopResizeHandle from './components/DesktopResizeHandle'
 import { useDesktopUnsavedDraft } from './lib/useDesktopUnsavedDraft'
 import { lyricRangeBounds } from './lib/lyricRange'
+import { recordLyricSplit, restoreSplitLyric, restoreSplitLyricLearning, splitLyricLine, splitLyricReadings } from './lib/lyricSplit'
 import { normalizeRangePracticeSettings, rangePracticeTotal, nextRangePracticeStep, PracticeGapTimer } from './lib/rangePractice'
 import { normalizePlaybackRate } from './lib/playbackRate'
 import { normalizeSingleLineRepeatCount, singleLinePlaybackBounds } from './lib/singleLinePlayback'
@@ -63,8 +66,10 @@ import { applyDesktopFont, normalizeDesktopFont } from './lib/desktopFonts'
 import { inspectCloudBackup } from './lib/cloudBackup'
 import { wrapCloudBackup,restoreCloudData } from './lib/cloudData'
 import { collectCloudExtras } from './lib/cloudData'
-import { restoreCrossPlatformSnapshot } from './lib/desktopCrossPlatform'
-import { importNewCloudSongs, mergeNewCloudSongLearning, readCloudImportStorage } from './lib/desktopCloudSongImport'
+import { digestAudio, restoreCrossPlatformSnapshot } from './lib/desktopCrossPlatform'
+import { importCloudSongs, mergeNewCloudSongLearning, readCloudImportStorage } from './lib/desktopCloudSongImport'
+import { captureMerge } from './lib/desktopMerge.js'
+import { useDesktopSync } from './lib/useDesktopSync'
 import { useDesktopAutoUpload } from './lib/useDesktopAutoUpload'
 import { applySharedSongSettings } from './lib/cloudAudioCatalog'
 import { tokenReading } from './lib/readingDisplay'
@@ -134,6 +139,7 @@ function hasCachedSentenceExplanation(cache, line) {
 }
 
 function SentenceAnalysis({ explanation, id }) {
+  if (IS_DESKTOP_APP) return <DesktopSentenceAnalysis explanation={explanation} id={id} />
   return <section className="sentence-inline-analysis" id={id} aria-label="整句解析" onClick={(event) => event.stopPropagation()}>
     <h3><Sparkles size={14} /> 整句解析</h3>
     <div className="sentence-analysis-section"><h4>整句意思</h4><p>{explanation.meaning}</p></div>
@@ -273,6 +279,7 @@ export default function App() {
     }
   }
   const [localSongs, setLocalSongs] = useState([])
+  const desktopLibraryFailed = useRef(false)
   const [localSongsReady, setLocalSongsReady] = useState(false)
   const [localAudioUrls, setLocalAudioUrls] = useState({})
   const [sentenceExplanationOpen, setSentenceExplanationOpen] = useState(null)
@@ -753,7 +760,7 @@ export default function App() {
         setLocalSongs(records.map(({ audioBlob, ...song }) => song))
         setLocalSongsReady(true)
       })
-      .catch(() => { setLocalSongsReady(true); /* 本地歌曲读取失败时仍可显示其他页面。 */ })
+      .catch(() => { if(disposed)return; desktopLibraryFailed.current=true; setLocalSongsReady(true); /* 本地歌曲读取失败时仍可显示其他页面。 */ })
     return () => { disposed = true }
   }, [])
   useEffect(() => {
@@ -1125,6 +1132,81 @@ export default function App() {
   function suppressLyricPressClick(event) {
     if (Date.now() < lyricPressSuppressionRef.current) { event.preventDefault(); event.stopPropagation() }
   }
+  async function persistLocalLyricEdit(song, lines, sourceChanged, lyricSplitHistory) {
+    const record = IS_DESKTOP_APP ? await loadLocalSong(song.id) : null
+    if (IS_DESKTOP_APP && !record) throw new Error('找不到要编辑的本地歌曲。')
+    const pendingValue = loadLocal(PENDING_AI_IMPORT_KEY, [])
+    const pending = Array.isArray(pendingValue) ? pendingValue : []
+    const updated = await updateLocalSongMetadata(song.id, { lines, ...(lyricSplitHistory && { lyricSplitHistory }) })
+    if (!updated) throw new Error('歌词保存失败，请重试。')
+    const { audioBlob, ...visibleSong } = updated
+    setLocalSongs(previous => previous.map(item => item.id === song.id ? visibleSong : item))
+    if (IS_DESKTOP_APP) setLastSongEdit({ record, learning, pendingBefore: pending.includes(song.id), title: song.title })
+    if (sourceChanged && pending.includes(song.id)) {
+      localStorage.setItem(PENDING_AI_IMPORT_KEY, JSON.stringify(pending.filter(id => id !== song.id)))
+    }
+    return visibleSong
+  }
+
+  function finishLyricEdit(target, song, message) {
+    setEditingLyric(null)
+    setSentenceExplanationOpen(null)
+    setSelectedTokenIndex(0)
+    if (IS_DESKTOP_APP) {
+      stopLinePlayback()
+      clearDesktopWordSelection()
+      if (activeSong.id === song.id) {
+        const position = target.position || captureDesktopLesson(target.lineId)
+        if (position) restoreDesktopLesson(position, true)
+      }
+    }
+    setToast(message)
+  }
+
+  async function saveSplitLyric(draft) {
+    const target = editingLyric
+    const song = allSongs.find(item => item.id === target?.songId)
+    if (!IS_DESKTOP_APP || !song?.isLocal) throw new Error('请在 Windows 歌曲库导入歌曲后再分句。')
+    if (sentenceExplanationJobRef.current === song.id || desktopTaskControllersRef.current.has('review:' + song.id)) {
+      throw new Error('这首歌还有 AI 任务在运行，请等待任务完成后再分句。')
+    }
+    if (backupBusy) throw new Error('数据管理任务进行中，请稍候再保存。')
+    const duration = song.id === activeSong.id ? desktopAudio.duration : null
+    const split = splitLyricLine(song, target.lineId, draft, duration)
+    setLyricEditSaving(true)
+    try {
+      const annotation = annotationsBySong[song.id]?.find(item => item.id === target.lineId)
+      const drafts = await splitLyricReadings(song.id, split.original, split.excerpts, annotation, learning.progress,
+        !song.language || song.language === 'ja' ? annotateSongLines : null)
+      const { lines, lyricSplitHistory } = recordLyricSplit(song, split, annotation, learning.progress)
+      const visibleSong = await persistLocalLyricEdit(song, lines, true, lyricSplitHistory)
+      setLearningState(previous => applyLineReadingDrafts(
+        applySongDetailsEdit(song, visibleSong, previous), song.id, drafts, previous.annotations?.[song.id],
+      ))
+      if (drafts.length < 2 && (!song.language || song.language === 'ja')) annotationSuppressedRef.current.delete(song.id)
+      finishLyricEdit(target, song, '已将这一句拆成两句。')
+    } finally { setLyricEditSaving(false) }
+  }
+
+  async function undoLyricSplit() {
+    const target = editingLyric
+    const song = allSongs.find(item => item.id === target?.songId)
+    if (!IS_DESKTOP_APP || !song?.isLocal) throw new Error('找不到要恢复的本地歌词。')
+    if (sentenceExplanationJobRef.current === song.id || desktopTaskControllersRef.current.has('review:' + song.id) || backupBusy) {
+      throw new Error('请等待这首歌的 AI 或数据管理任务完成后再恢复。')
+    }
+    const { record, lines, lyricSplitHistory } = restoreSplitLyric(song, target.lineId)
+    setLyricEditSaving(true)
+    try {
+      const visibleSong = await persistLocalLyricEdit(song, lines, true, lyricSplitHistory)
+      setLearningState(previous => restoreSplitLyricLearning(song, visibleSong, previous, record))
+      annotationSuppressedRef.current.delete(song.id)
+      const lineId = record.original.id
+      const position = target.position && { ...target.position, lineId }
+      finishLyricEdit({ ...target, lineId, position }, song, '已撤销分句并恢复原句。')
+    } finally { setLyricEditSaving(false) }
+  }
+
   async function saveEditedLyric({ annotation, readings, translation, start, end, hidden }) {
     const target = editingLyric
     const song = allSongs.find((item) => item.id === target?.songId)
@@ -1141,33 +1223,11 @@ export default function App() {
     setLyricEditSaving(true)
     try {
       if (song.isLocal) {
-        const originalRecord = IS_DESKTOP_APP ? await loadLocalSong(song.id) : null
-        if (IS_DESKTOP_APP && !originalRecord) throw new Error('找不到要编辑的本地歌曲。')
-        const beforeLearning = learning
-        const pendingValue = loadLocal(PENDING_AI_IMPORT_KEY, [])
-        const pendingBefore = Array.isArray(pendingValue) && pendingValue.includes(song.id)
-        const updated = await updateLocalSongMetadata(song.id, { lines: editedLines })
-        if (!updated) throw new Error('歌词保存失败，请重试。')
-        const { audioBlob, ...visibleSong } = updated
-        setLocalSongs((previous) => previous.map((item) => item.id === song.id ? visibleSong : item))
-        if (IS_DESKTOP_APP) setLastSongEdit({ record: originalRecord, learning: beforeLearning, pendingBefore, title: song.title })
-        if (annotation && annotation.text !== song.lines.find((line) => line.id === target.lineId)?.text) {
-          localStorage.setItem(PENDING_AI_IMPORT_KEY, JSON.stringify((Array.isArray(pendingValue) ? pendingValue : []).filter((id) => id !== song.id)))
-        }
+        const sourceChanged = Boolean(annotation && annotation.text !== song.lines.find(line => line.id === target.lineId)?.text)
+        await persistLocalLyricEdit(song, editedLines, sourceChanged)
       }
       setLearningState((previous) => commitEditedLine(allSongs, previous, song.id, target.lineId, annotation, readings, { translation, start, end, hidden, reorderTimes }).state)
-      setEditingLyric(null)
-      setSentenceExplanationOpen(null)
-      setSelectedTokenIndex(0)
-      if (IS_DESKTOP_APP) {
-        stopLinePlayback()
-        clearDesktopWordSelection()
-        if (activeSong.id === song.id) {
-          const position = target.position || captureDesktopLesson(target.lineId)
-          if (position) restoreDesktopLesson(position, true)
-        }
-      }
-      setToast('这一句的歌词、译文、时间与读音已保存。')
+      finishLyricEdit(target, song, '这一句的歌词、译文、时间与读音已保存。')
     } finally { setLyricEditSaving(false) }
   }
 
@@ -1648,6 +1708,7 @@ export default function App() {
     }
   }
   function checkCrossPlatformReady() {
+    if(desktopLibraryFailed.current) throw Error('歌曲库读取失败，请重启后再同步。')
     if (crossRestoreInterrupted.current) throw new Error('上次恢复未完成，请先在数据管理中导入恢复点。')
     if (!localSongsReady || backupBusy || importBusy || editingDetailsBusy || editingLyric || editingDetailsSong || undoSongBusy
       || sentenceExplanationJobRef.current || aiBusy || hasDesktopAiReview() || draftReadingTouched) throw new Error('请先保存当前编辑，并等待歌曲库加载、导入、AI 或备份任务完成后再操作跨端数据。')
@@ -1656,6 +1717,7 @@ export default function App() {
     checkCrossPlatformReady()
     const state = structuredClone(crossPlatformState())
     const songs = await loadLocalSongs(), { extras, avatar } = await collectCloudExtras(includeKey)
+    extras.syncV2=captureMerge(songs,state.progress,localStorage)
     return { songs, state, extras, avatar }
   }
   async function collectNewSongsForAutoUpload() {
@@ -1683,12 +1745,22 @@ export default function App() {
     }))
   }
   const pendingDesktopUploads = IS_DESKTOP_APP ? localSongs.filter(song => song.desktopCloudUploadPending).length : 0
-  const desktopAutoUpload = useDesktopAutoUpload({
+  useEffect(()=>{
+    if(!IS_DESKTOP_APP || desktopLibraryFailed.current || !localSongsReady || backupBusy || importBusy || crossRestoreInterrupted.current) return
+    try { captureMerge(localSongs,{learnedBySong,lyricEditsBySong},localStorage,true) }
+    catch { setToast('同步记录无法保存，请检查本机存储空间和学习资料。') }
+  },[localSongsReady,localSongs,learnedBySong,lyricEditsBySong,backupBusy,importBusy])
+  const syncStatus = useDesktopSync(IS_DESKTOP_APP && !desktopLibraryFailed.current && localSongsReady, collectCrossPlatformData,
+    [localSongs, learningState, learnedBySong, reviewItems, favoriteSongIds, corrections, meaningOverrides,
+      lyricSnapshots, lyricEditsBySong, annotationsBySong, aiReviews, sentenceExplanationsBySong,
+      artworkOverrides, playbackRate, readingStyle, mode])
+  const legacyUpload = useDesktopAutoUpload({
     ready: IS_DESKTOP_APP && localSongsReady && !crossRestoreInterrupted.current && !backupBusy && !importBusy,
     pending: pendingDesktopUploads,
     collect: collectNewSongsForAutoUpload,
     onUploaded: markDesktopSongsUploaded,
   })
+  const desktopAutoUpload = syncStatus.legacy ? {...syncStatus,...legacyUpload} : syncStatus.label ? syncStatus : legacyUpload
   async function restoreCrossPlatformData(inspection, options = {}) {
     checkCrossPlatformReady()
     const local = structuredClone(crossPlatformState())
@@ -1697,8 +1769,8 @@ export default function App() {
     setBackupBusy('cross-restore')
     try {
       if (importStorage) {
-        const result = await importNewCloudSongs(inspection, importStorage, options)
-        if (result.records.length) {
+        const result = await importCloudSongs(inspection, {...options,local:importStorage,digest:blob=>digestAudio(blob,options.signal)})
+        if (result.records.length || options.merge) {
           setLearningState(result.state)
           setArtworkOverrides(result.state.artworkOverrides)
           setLocalSongs(previous => [...result.records.map(({ audioBlob, ...song }) => song), ...previous])
@@ -1843,7 +1915,7 @@ export default function App() {
     try {
       // 旧入口：inspectLearningBackup(file)；云备份额外读取头像、对话和 AI 配置。
       const inspection = await inspectCloudBackup(file)
-      if (inspection.cloudCatalog) throw new Error('这是跨端快照，音频保存在 WebDAV。请在设置的“跨端互通”中配置相同云目录，预览后恢复。')
+      if (inspection.cloudCatalog) throw new Error('这是跨端快照，音频保存在 WebDAV。请在设置的“数据管理 → 云同步”中配置相同云目录，预览后恢复。')
       setBackupPreview(inspection)
       return true
     } catch (error) {
@@ -2067,7 +2139,7 @@ export default function App() {
       delete updated.sourceReadings
       return updated
     })
-    const metadata = { title, artist, lines: safeLines, sourceFile, duration: safeLines.at(-1).start, ...(audioFile ? { audioBlob: audioFile, audioName: audioFile.name, lyricsOnly: false, cloudPending: false, cloudAudio: null } : {}) }
+    const metadata = { title, artist, lines: safeLines, sourceFile, duration: safeLines.at(-1).start, ...(lyricsReplaced && { lyricSplitHistory: [] }), ...(audioFile ? { audioBlob: audioFile, audioName: audioFile.name, lyricsOnly: false, cloudPending: false, cloudAudio: null } : {}) }
     setEditingDetailsBusy(true)
     try {
       const originalRecord = await loadLocalSong(song.id)
@@ -2646,6 +2718,15 @@ export default function App() {
     setToast(`已保存「${focusToken.surface}」的读音修正。`)
   }
 
+  function toggleWordReading() {
+    updateLearningMap('hiddenReadings', previous => {
+      const next = { ...previous }
+      if (next[focusKey]) delete next[focusKey]
+      else next[focusKey] = true
+      return next
+    }, true)
+  }
+
   function resetCorrection() {
     setCorrections((previous) => {
       const { [focusKey]: ignored, ...rest } = previous
@@ -2655,8 +2736,8 @@ export default function App() {
     setToast('已恢复词典自动读音。')
   }
 
-  function saveMeaning() {
-    const nextMeaning = draftMeaning.trim()
+  function saveMeaning(value) {
+    const nextMeaning = value.trim()
     if (!nextMeaning) { setToast('常用意思不能为空。'); return }
     setMeaningOverrides((previous) => ({ ...previous, [meaningKey]: nextMeaning }))
     setToast(`已保存「${focusToken.surface}」的常用意思。`)
@@ -2949,6 +3030,7 @@ export default function App() {
       const message = error instanceof Error ? error.message : 'AI 讲解暂时不可用。'
       setAiError(message)
       setToast(message)
+      return message
     } finally {
       setAiBusy('')
     }
@@ -3075,7 +3157,10 @@ export default function App() {
     {editingLyric && (() => {
       const song = allSongs.find((item) => item.id === editingLyric.songId)
       const line = song?.lines.find((item) => item.id === editingLyric.lineId)
-      return line ? <LyricLineEditor key={`${song.id}:${line.id}`} song={song} line={line} annotation={annotationsBySong[song.id]?.find((item) => item.id === line.id)} corrections={corrections} hiddenReadings={hiddenReadings} desktop={IS_DESKTOP_APP} audioDuration={desktopAudio.duration || null} segmentationSuggestion={editingLyric.segmentationSuggestion} onClose={() => { if (!lyricEditSaving) setEditingLyric(null) }} onSave={saveEditedLyric} /> : null
+      return line ? <LyricLineEditor key={`${song.id}:${line.id}`} song={song} line={line} annotation={annotationsBySong[song.id]?.find((item) => item.id === line.id)} corrections={corrections} hiddenReadings={hiddenReadings} desktop={IS_DESKTOP_APP} audioDuration={song.id === activeSong.id ? desktopAudio.duration || null : null}
+        audioUrl={song.id === activeSong.id ? audioUrl : null} volume={desktopVolume} onSplit={IS_DESKTOP_APP && song.isLocal ? saveSplitLyric : undefined}
+        onUndoSplit={IS_DESKTOP_APP && song.isLocal ? undoLyricSplit : undefined}
+        segmentationSuggestion={editingLyric.segmentationSuggestion} onClose={() => { if (!lyricEditSaving) setEditingLyric(null) }} onSave={saveEditedLyric} /> : null
     })()}
     {IS_ANDROID_APP && androidLaunchVisible && <div className="android-launch-screen" role="img" aria-label="UTA 启动图：私のうた，聴いてください"><img src={androidLaunchPortrait} alt="" /><div className="android-launch-title" lang="ja"><span>私のうた</span><span>聴いてください</span></div></div>}
     <div className="page-grain" aria-hidden="true" />
@@ -3210,16 +3295,32 @@ export default function App() {
         {IS_DESKTOP_APP && !practiceActive && desktopWordOpen && desktopWordCanDock && <DesktopResizeHandle label="调整校对面板宽度" value={desktopWordWidth} min={240} max={desktopWordMaxWidth} direction="right" limitDescription={desktopPaneSpaceLimited ? "desktop-pane-limit-message" : undefined} onChange={word => setDesktopLayout(previous => ({ ...previous, word }))} onReset={() => setDesktopLayout(previous => ({ ...previous, word: 294 }))}/>}
         {!practiceActive && <DesktopWordPane {...(IS_DESKTOP_APP ? { side: 'right', modal: desktopWordDrawer && !desktopWordDrawerSuspended, label: '词语校对', onDismiss: closeDesktopWordPanel } : {})}>
         <aside id="desktop-word-panel" className="word-panel" aria-labelledby="word-heading" hidden={IS_DESKTOP_APP && (!desktopWordOpen || desktopWordDrawerSuspended)}>
-          {IS_DESKTOP_APP && <div className="desktop-word-panel-bar"><b>词语校对</b><button type="button" aria-label="关闭词语校对" onClick={closeDesktopWordPanel}><X size={17}/></button></div>}
-          <div className="panel-head compact"><div><p className="eyebrow">EDIT THE READING</p><h2 id="word-heading">校对读音</h2></div>{(!IS_DESKTOP_APP || desktopHasWordSelection) && <span className={`annotation-state ${corrections[focusKey] ? 'corrected' : ''}`}>{corrections[focusKey] ? '已修正' : '自动初稿'}</span>}</div>
-          {IS_DESKTOP_APP && !desktopHasWordSelection && <p className="desktop-word-empty">点击歌词中的具体词语，查看词义和校对读音。</p>}
-          {(!IS_DESKTOP_APP || desktopHasWordSelection) && <div className="word-card correction-card">
-            <div className="word-topline"><span className="word-level">{focusToken.part_of_speech || '词素'}</span><button type="button" aria-label="选中词"><Pencil size={15} /></button></div>
-            <div className="word-main"><h3>{focusToken.surface}</h3><p className="word-kana" lang={readingLang}>{focusDisplayReading || '暂无词典读音'}</p><p className="word-meaning">{wordMeaning || '常用意思暂未收录，可在详情中补充'}</p><button className="detail-link" type="button" onClick={openWordDetails}>查看详情 <ChevronRight size={14} /></button></div>
-            {!IS_DESKTOP_APP && focusSuggestion && <div className="ai-suggestion"><span><Sparkles size={12} /> AI 复核建议 · {(focusSuggestion.confidence * 100).toFixed(0)}%</span><p>建议读作「{displayReading(focusSuggestion.suggested_reading, readingStyle)}」：{focusSuggestion.reason}</p><div className="ai-suggestion-actions"><button type="button" onClick={applyAiSuggestion}>采用建议</button><button type="button" onClick={() => skipAiSuggestion(focusSuggestion)}>跳过，保留原注音</button></div></div>}
-            <label className="reading-editor"><span>{readingStyle === 'romaji' ? '假名输入（用于校对）' : '假名读音'}</span><input value={draftReading} onChange={(event) => { setDraftReading(event.target.value); setDraftReadingTouched(true) }} placeholder="输入平假名或片假名" lang="ja" /><small>{readingStyle === 'romaji' ? `罗马音预览：${displayReading(draftReading, 'romaji') || '请先输入假名'}` : '如：わすれた / もの / かえる'}</small></label>
-            <div className="editor-actions"><button className="save-reading" onClick={saveCorrection} type="button"><Save size={13} /> 保存修正</button>{corrections[focusKey] && <button className="reset-reading" onClick={resetCorrection} type="button">恢复初稿</button>}{IS_DESKTOP_APP && activeAnnotation && hasKanji(focusToken.surface) && <button className="reset-reading" type="button" aria-pressed={Boolean(hiddenReadings[focusKey])} onClick={() => updateLearningMap('hiddenReadings', previous => { const next = { ...previous }; if (next[focusKey]) delete next[focusKey]; else next[focusKey] = true; return next }, true)}>{hiddenReadings[focusKey] ? '显示这个词的注音' : '隐藏这个词的注音'}</button>}</div>
-          </div>}
+          {IS_DESKTOP_APP ? <>
+            <div className="desktop-word-panel-bar">
+              <h2 id="word-heading"><Pencil size={15} />词语校对</h2>
+              {desktopHasWordSelection && <span>{corrections[focusKey] ? '已修正' : '自动初稿'}</span>}
+              <button type="button" aria-label="关闭词语校对" onClick={closeDesktopWordPanel}><X size={17} /></button>
+            </div>
+            {desktopHasWordSelection ? <DesktopWordCorrection
+              token={focusToken} tokens={activeTokens} line={activeLine}
+              translation={learning.progress.songSettings?.[activeSong.id]?.showTranslation !== false && activeLine.translation}
+              reading={focusDisplayReading} readingStyle={readingStyle} meaning={wordMeaning} onDetails={openWordDetails}
+              draft={draftReading} onDraft={value => { setDraftReading(value); setDraftReadingTouched(true) }}
+              corrected={Boolean(corrections[focusKey])} onSave={saveCorrection} onReset={resetCorrection}
+              hidden={Boolean(hiddenReadings[focusKey])}
+              onToggleReading={activeAnnotation && hasKanji(focusToken.surface) ? toggleWordReading : undefined}
+              reviewing={hasReview} onReview={toggleReview} />
+              : <p className="desktop-word-empty">点击歌词中的具体词语，查看词义和校对读音。</p>}
+          </> : <>
+            <div className="panel-head compact"><div><p className="eyebrow">EDIT THE READING</p><h2 id="word-heading">校对读音</h2></div><span className={`annotation-state ${corrections[focusKey] ? 'corrected' : ''}`}>{corrections[focusKey] ? '已修正' : '自动初稿'}</span></div>
+            <div className="word-card correction-card">
+              <div className="word-topline"><span className="word-level">{focusToken.part_of_speech || '词素'}</span><button type="button" aria-label="选中词"><Pencil size={15} /></button></div>
+              <div className="word-main"><h3>{focusToken.surface}</h3><p className="word-kana" lang={readingLang}>{focusDisplayReading || '暂无词典读音'}</p><p className="word-meaning">{wordMeaning || '常用意思暂未收录，可在详情中补充'}</p><button className="detail-link" type="button" onClick={openWordDetails}>查看详情 <ChevronRight size={14} /></button></div>
+              {focusSuggestion && <div className="ai-suggestion"><span><Sparkles size={12} /> AI 复核建议 · {(focusSuggestion.confidence * 100).toFixed(0)}%</span><p>建议读作「{displayReading(focusSuggestion.suggested_reading, readingStyle)}」：{focusSuggestion.reason}</p><div className="ai-suggestion-actions"><button type="button" onClick={applyAiSuggestion}>采用建议</button><button type="button" onClick={() => skipAiSuggestion(focusSuggestion)}>跳过，保留原注音</button></div></div>}
+              <label className="reading-editor"><span>{readingStyle === 'romaji' ? '假名输入（用于校对）' : '假名读音'}</span><input value={draftReading} onChange={(event) => { setDraftReading(event.target.value); setDraftReadingTouched(true) }} placeholder="输入平假名或片假名" lang="ja" /><small>{readingStyle === 'romaji' ? `罗马音预览：${displayReading(draftReading, 'romaji') || '请先输入假名'}` : '如：わすれた / もの / かえる'}</small></label>
+              <div className="editor-actions"><button className="save-reading" onClick={saveCorrection} type="button"><Save size={13} /> 保存修正</button>{corrections[focusKey] && <button className="reset-reading" onClick={resetCorrection} type="button">恢复初稿</button>}</div>
+            </div>
+          </>}
           {IS_DESKTOP_APP && <DesktopAiReviewPanel song={activeSong} reading={pendingAiSuggestions} segmentation={pendingSegmentation} skipped={[...(aiReview?.suggestions || []), ...(aiReview?.segmentation_suggestions || [])].filter(item => item.skipped)} onSkip={skipAiSuggestion} onRestore={restoreSkippedAiSuggestions} onReading={applyAiSuggestion} onSegmentation={suggestion => { chooseLine(suggestion.line_id); openDesktopLyricEditor(suggestion.line_id, suggestion) }}/>}
           {!IS_DESKTOP_APP && pendingAiSuggestions.length > 0 && <section className="ai-review-queue" id="ai-review-queue" aria-labelledby="ai-review-queue-title">
             <div><span className="eyebrow">AI REVIEW QUEUE</span><h3 id="ai-review-queue-title">复核建议 <b>{pendingAiSuggestions.length}</b></h3></div>
@@ -3235,7 +3336,7 @@ export default function App() {
               <button className="ai-review-skip" type="button" aria-label={`跳过第 ${activeSong.lines.find(line => line.id === suggestion.line_id)?.displayNumber} 句的分词建议`} onClick={() => skipAiSuggestion(suggestion)}>跳过</button>
             </li>)}</ol>
           </section>}
-          {(!IS_DESKTOP_APP || desktopHasWordSelection) && <><div className="word-context"><span>所在句子</span><p>{activeLine.text}</p><small>点击歌词中的其他词，可继续逐词校对。</small></div>
+          {!IS_DESKTOP_APP && <><div className="word-context"><span>所在句子</span><p>{activeLine.text}</p><small>点击歌词中的其他词，可继续逐词校对。</small></div>
           <div className="practice-checklist"><span>校对建议</span><p>① 先确认自动读音是否合理<br />② 歌词特殊读法按原唱实际修正<br />③ 将有疑问的整句加入复习</p></div>
           <button className={`review-button ${hasReview ? 'added' : ''}`} onClick={toggleReview} type="button">{hasReview ? <><Check size={13} /> 已加入今日复习</> : <><Plus size={13} /> 加入今日复习</>}</button></>}
         </aside></DesktopWordPane>}
@@ -3304,7 +3405,7 @@ export default function App() {
       </section>}
     </main>
     {IS_DESKTOP_APP && activePage !== 'lesson' && activePage !== 'library' && <DesktopPlayer song={activeSong} artwork={artworkForSong(activeSong)} available={Boolean(audioUrl)} playing={desktopAudio.playing || rangePractice.phase === 'gap' && !rangePractice.paused} currentTime={desktopAudio.time} duration={desktopAudio.duration} rate={playbackRate} onToggle={toggleSingAlong} onSeek={seekDesktopAudio} onRate={choosePlaybackRate} onPrevious={() => playDesktopAdjacent(-1)} onNext={() => playDesktopAdjacent(1)} volume={desktopVolume} onVolume={changeDesktopVolume}/>}
-    {IS_DESKTOP_APP && <DesktopStatusBar error={audioError || annotationError}/>}
+    {IS_DESKTOP_APP && <DesktopStatusBar sync={syncStatus.label} error={audioError || annotationError}/>}
     {IS_ANDROID_APP && <AndroidBottomNav activeTab={mobileTab} onSelect={showMobileTab} />}
 
     {editingDetailsSong && <SongDetailsEditor key={editingDetailsSong.id} song={editingDetailsSong} annotations={annotationsBySong[editingDetailsSong.id]} corrections={corrections}
@@ -3374,12 +3475,16 @@ export default function App() {
       <div className="song-import-actions">{IS_DESKTOP_APP && <button type="button" onClick={() => setTaskPanelOpen(true)}>查看任务</button>}<button type="button" onClick={closeImportDialog} disabled={importBusy}>取消</button><button className="song-import-submit" type="submit" disabled={importBusy || importPreparing || importArtworkStatus === 'loading'}>{importBusy ? <LoaderCircle className="spin" size={14} /> : <Upload size={14} />}{importBusy ? '正在保存…' : IS_DESKTOP_APP && desktopImportStep < 3 ? desktopImportStep === 1 ? '下一步：核对歌词' : '下一步：导入方式' : importAiMode === 'background' ? '导入并后台生成' : '直接导入歌曲'}</button></div>
     </form>}</div>}
 
-    {detailOpen && <div className="detail-backdrop" role="presentation" onClick={closeDetail}><section className={`word-detail ${detailView === 'ai' ? 'ai-only-detail' : ''}`} role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
+    {detailOpen && IS_DESKTOP_APP && <DesktopWordDetails standalone={detailView === 'ai'}
+      token={focusToken} reading={focusDisplayReading} readingStyle={readingStyle} line={activeLine}
+      meaning={wordMeaning} onSave={saveMeaning} busy={aiBusy === 'explain'} result={aiExplanation}
+      onExplain={() => askAiToExplain({ text: focusToken.surface, lineId: activeLine.id })} onClose={closeDetail} />}
+    {detailOpen && !IS_DESKTOP_APP && <div className="detail-backdrop" role="presentation" onClick={closeDetail}><section className={`word-detail ${detailView === 'ai' ? 'ai-only-detail' : ''}`} role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
       <button className="detail-close" type="button" onClick={closeDetail} aria-label="关闭详情"><X size={18} /></button>
       {detailView !== 'ai' && <p className="eyebrow">WORD DETAILS</p>}
       {detailView !== 'ai' && <><div className="detail-heading"><div><h2 id="detail-title">{focusToken.surface}</h2><p lang={readingLang}>{focusDisplayReading || '读音待校对'}</p></div><span>{focusToken.part_of_speech || '词素'}</span></div>
       <dl className="detail-metadata"><div><dt>常用意思</dt><dd>{wordMeaning || '暂未收录；可在下方补充。'}</dd></div><div><dt>词典形</dt><dd>{focusToken.dictionary_form || focusToken.surface}</dd></div><div><dt>当前形式</dt><dd>{focusToken.surface}</dd></div><div><dt>活用信息</dt><dd>{focusToken.inflection_type || '无活用'} · {focusToken.inflection_form || '基本形'}</dd></div></dl>
-      <div className="meaning-editor"><label htmlFor="meaning-input">补充或修正常用意思</label><input id="meaning-input" value={draftMeaning} onChange={(event) => setDraftMeaning(event.target.value)} placeholder="例如：梦；梦想" /><button type="button" onClick={saveMeaning}><Save size={14} /> 保存意思</button></div>
+      <div className="meaning-editor"><label htmlFor="meaning-input">补充或修正常用意思</label><input id="meaning-input" value={draftMeaning} onChange={(event) => setDraftMeaning(event.target.value)} placeholder="例如：梦；梦想" /><button type="button" onClick={() => saveMeaning(draftMeaning)}><Save size={14} /> 保存意思</button></div>
       <div className="detail-ai-action"><div><Bot size={15} /><span>想了解这个词在歌词中的具体用法？</span></div><button type="button" disabled={aiBusy === 'explain'} onClick={() => askAiToExplain({ text: focusToken.surface, lineId: activeLine.id })}>{aiBusy === 'explain' ? <LoaderCircle className="spin" size={13} /> : <Sparkles size={13} />} AI 语境讲解</button></div></>}
       {aiExplanation && <section className="ai-explanation"><p className="eyebrow">AI IN CONTEXT</p><h3 id={detailView === 'ai' ? 'detail-title' : undefined}>{aiExplanation.term} <small lang={readingLang}>{displayReading(aiExplanation.reading, readingStyle)} · 本句推荐</small></h3><dl><div><dt>常用义</dt><dd>{aiExplanation.common_meaning || '未给出'}</dd></div><div><dt>歌词中</dt><dd>{aiExplanation.contextual_meaning || '未给出'}</dd></div>{aiExplanation.dictionary_form && <div><dt>词典形</dt><dd>{aiExplanation.dictionary_form}</dd></div>}{aiExplanation.conjugation && <div><dt>变形</dt><dd>{aiExplanation.conjugation}</dd></div>}</dl>{aiExplanation.alternative_readings?.length > 0 && <div className="alternative-readings"><h4>其他常见读音</h4><ul>{aiExplanation.alternative_readings.map((item) => <li key={item.reading}><b lang={readingLang}>{displayReading(item.reading, readingStyle)}</b><span>{item.meaning || '常见异读'}</span>{item.when_to_use && <small>{item.when_to_use}</small>}</li>)}</ul></div>}{aiExplanation.usages?.length > 0 && <ul>{aiExplanation.usages.map((item) => <li key={item}>{item}</li>)}</ul>}{aiExplanation.learning_tip && <p className="ai-tip">学习提示：{aiExplanation.learning_tip}</p>}{aiExplanation.caution && <p className="ai-caution">注意：{aiExplanation.caution}</p>}</section>}
       {detailView !== 'ai' && <><div className="detail-examples"><h3>常见搭配</h3>{focusToken.examples?.length ? <ul>{focusToken.examples.map((example) => <li key={example}>{example}</li>)}</ul> : <p>暂未收录搭配。可先根据当前歌词语境补充常用意思。</p>}</div>

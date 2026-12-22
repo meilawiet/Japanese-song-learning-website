@@ -1,0 +1,5 @@
+export { WORD_KEY, captureMerge } from '../src/lib/desktopMerge.js'
+export { PLAYLISTS_STORAGE_KEY } from '../src/lib/desktopCollections.js'
+export { BACKUP_STORAGE_KEYS, createLearningBackup } from '../src/lib/learningBackup.js'
+export { createCloudBackup, inspectCloudBackup } from '../src/lib/cloudBackup.js'
+export { importCloudSongs } from '../src/lib/desktopCloudSongImport.js'

@@ -1,3 +1,4 @@
+import { validateMerge } from './desktopMerge.js'
 import { inspectLearningBackup } from './learningBackup.js'
 import { songsFromCloudCatalog } from './cloudAudioCatalog.js'
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true})
@@ -5,7 +6,21 @@ const signature=encoder.encode('UTA-CLOUD-BACKUP\n')
 const MAX_HEADER=16*1024*1024
 
 // 云备份在旧学习备份外加资料、原始头像、对话和 AI 配置，保持旧备份可读。
+// JSON.parse ignores duplicate keys. Compare decoded field names within each object.
+function checkHeaderKeys(text) {
+  const stack=[]
+  for(const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)){
+    if(token==='{') stack.push(new Set())
+    else if(token==='}') stack.pop()
+    else if(token.endsWith(':')){
+      const name=JSON.parse(token.slice(0,-1)),keys=stack.at(-1)
+      if(keys.has(name)) throw Error('快照头有重复字段。')
+      keys.add(name)
+    }
+  }
+}
 export function createCloudBackup(core,extras,avatar=null) {
+  if(extras.catalog && extras.version===undefined) extras={...extras,version:3}
   const metadata=encoder.encode(JSON.stringify({version:1,createdAt:new Date().toISOString(),coreSize:core.size,avatarSize:avatar?.size||0,avatarType:avatar?.type||'',...extras}))
   if(metadata.length>MAX_HEADER) throw new Error('对话等资料过大，请先删除不需要的历史对话。')
   const length=new Uint8Array(4);new DataView(length.buffer).setUint32(0,metadata.length,true)
@@ -18,7 +33,7 @@ export async function inspectCloudBackup(file) {
   const size=new DataView(prefix.buffer).getUint32(signature.length,true),start=signature.length+4+size
   if(!size||size>MAX_HEADER||start>file.size) throw new Error('云备份资料长度无效。')
   let extras
-  try {extras=JSON.parse(decoder.decode(await file.slice(signature.length+4,start).arrayBuffer()))} catch {throw new Error('云备份资料无法读取。')}
+  try {const text=decoder.decode(await file.slice(start-size,start).arrayBuffer());extras=JSON.parse(text);if(extras.version===3)checkHeaderKeys(text)}catch {throw new Error('云备份资料无法读取。')}
   if(![1,3].includes(extras.version)||!Number.isSafeInteger(extras.coreSize)||extras.coreSize<=0||!Number.isSafeInteger(extras.avatarSize)||extras.avatarSize<0||extras.avatarSize>10*1024*1024||start+extras.coreSize+extras.avatarSize!==file.size) throw new Error('云备份不完整或版本不受支持（跨端需 v3）。')
   if(!extras.profile||typeof extras.profile!=='object'||Array.isArray(extras.profile)||typeof extras.profile.nickname!=='string'||extras.profile.nickname.length>24) throw new Error('个人资料格式无效。')
   if(extras.avatarSize&&!['image/jpeg','image/png','image/webp','image/gif'].includes(extras.avatarType)) throw new Error('备份头像格式无效。')
@@ -34,6 +49,7 @@ export async function inspectCloudBackup(file) {
     if (extras.recent != null && (typeof extras.recent !== 'object' || Array.isArray(extras.recent) || ['learn', 'sing'].some(key => extras.recent[key] != null && typeof extras.recent[key] !== 'string'))) throw new Error('最近学习记录格式无效。')
     if (file.size > 500 * 1024 * 1024 || inspection.manifest.version !== 1 || inspection.manifest.songs.length || inspection.audioBytes) throw new Error('跨端快照必须使用空歌曲的学习核心 v1。')
     const songs = songsFromCloudCatalog(extras.catalog, file.webDavOrigin || '')
+    if(Object.hasOwn(extras,'syncV2'))validateMerge(extras.syncV2,songs,inspection.manifest.progress)
     const avatar = extras.avatarSize ? file.slice(start + extras.coreSize, file.size, extras.avatarType) : null
     if (avatar) {
       const bytes = new Uint8Array(await avatar.slice(0, 12).arrayBuffer()), ascii = new TextDecoder().decode(bytes)

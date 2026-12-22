@@ -153,7 +153,6 @@
 @media(max-width:720px) { .uta-desktop .song-import-dialog:not(.batch-import-dialog),.uta-desktop .desktop-line-refresh { width:calc(100vw - 16px); padding:16px 16px 0; max-height:calc(100dvh - 54px); }.desktop-import-steps { gap:14px; margin:0 -16px; padding:0 16px; }.desktop-import-steps button,.line-editor-tabs button { font-size:12px; }.uta-desktop .song-import-dialog .song-import-actions,.uta-desktop .desktop-line-refresh>footer { margin:0 -16px; padding:10px 16px; }.line-editor-tabs { gap:16px; }.desktop-line-refresh .line-editor-timing { grid-template-columns:1fr; } }
 
 .uta-desktop .word-panel:has(.desktop-review-cards) .desktop-word-empty { display:none; }
-.uta-desktop .word-panel:has(.desktop-word-empty):has(.desktop-review-cards)>.panel-head { display:none; }
 
 /* Use the same panel DOM when changing between docked and modal layouts. */
 .desktop-pane:not([open]) { display:contents; }
@@ -185,10 +184,6 @@
 }
 .desktop-nav-dismiss { position:absolute; right:10px; top:10px; }
 .desktop-nav-dismiss:hover,.desktop-word-panel-bar button:hover { background:var(--desktop-soft); }
-.desktop-word-panel-bar { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
-.uta-desktop .desktop-word-panel-bar+.panel-head { border-bottom:0; padding-bottom:0; }
-.uta-desktop .desktop-word-panel-bar+.panel-head .eyebrow,
-.uta-desktop .desktop-word-panel-bar+.panel-head h2 { display:none; }
 .desktop-sidebar-compact .desktop-sidebar { padding:14px 6px 8px; overflow:auto; }
 .desktop-sidebar-compact .desktop-product { padding:5px 0 18px; justify-content:center; }
 .desktop-sidebar-compact .desktop-product > div,
@@ -338,3 +333,40 @@
 .desktop-help-settings p { margin:0 0 8px; font-size:13px; line-height:1.7; color:var(--desktop-muted); }
 .desktop-help-settings dl { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:6px 12px; font-size:13px; }
 .desktop-help-settings dd { margin:0; color:var(--desktop-muted); }
+
+/* Split a timed lyric without modifying the main player's position. */
+.lyric-split-scroll { display:grid; align-content:start; gap:18px; }
+.lyric-split-scroll h3 { margin:0; font-size:14px; color:var(--desktop-heading); }
+.lyric-split-scroll p { margin:5px 0; overflow-wrap:anywhere; }
+.lyric-split-characters { display:flex; flex-wrap:wrap; gap:5px 0; margin-top:10px; padding:10px; border-radius:8px; background:var(--desktop-bg); }
+.lyric-split-character { display:inline-flex; align-items:center; white-space:pre; font:18px var(--desktop-font-family); }
+.lyric-split-character button { width:15px; height:30px; padding:0; border:0; border-radius:4px; background:transparent; color:var(--desktop-border); cursor:pointer; }
+.lyric-split-character button::before { content:''; display:block; width:2px; height:16px; margin:auto; background:currentColor; }
+.lyric-split-character button:hover,.lyric-split-character button:focus-visible { color:var(--desktop-accent); background:var(--desktop-soft); }
+.lyric-split-character button[aria-pressed=true] { color:var(--desktop-accent); background:var(--desktop-selected); }
+.lyric-split-timeline { display:grid; gap:4px; margin-top:8px; padding:8px 12px; border:1px solid var(--desktop-border); border-radius:8px; }
+.lyric-split-axis { display:grid; align-items:center; position:relative; height:36px; margin-inline:7px; cursor:pointer; }
+.uta-desktop .lyric-split-axis input[type=range] { position:absolute; inset:0 -7px; width:calc(100% + 14px); height:36px; margin:0; padding:0; border:0; background:transparent; appearance:none; pointer-events:none; }
+.lyric-split-axis input::-webkit-slider-runnable-track { height:0; background:transparent; }
+.lyric-split-axis input::-webkit-slider-thumb { appearance:none; width:14px; height:14px; border:2px solid var(--desktop-accent); background:var(--desktop-surface); pointer-events:auto; cursor:ew-resize; }
+.lyric-split-axis .lyric-split-first-marker::-webkit-slider-thumb { margin-top:-14px; border-radius:8px 8px 2px 2px; background:var(--desktop-accent); }
+.lyric-split-axis .lyric-split-second-marker::-webkit-slider-thumb { border-radius:2px 2px 8px 8px; }
+.lyric-split-track { height:6px; border-radius:4px; background:linear-gradient(to right,var(--desktop-accent) 0 var(--split-first), var(--desktop-border) var(--split-first) var(--split-second), var(--desktop-accent) var(--split-second) 100%); }
+.lyric-split-ends,.lyric-split-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.lyric-split-ends { color:var(--desktop-muted); font-size:11px; }
+.lyric-split-markers,.lyric-split-parts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:8px; }
+.lyric-split-markers label { display:grid; gap:4px; }
+.lyric-split-markers input { width:100%; padding:7px 9px; border:1px solid var(--desktop-border); border-radius:6px; font:13px var(--mono); }
+.lyric-split-part { min-width:0; padding:10px; border:1px solid var(--desktop-border); border-radius:8px; }
+.lyric-split-section-head button,.lyric-split-suggestion button { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--desktop-border); padding:5px 8px; border-radius:6px; background:var(--desktop-surface); color:var(--desktop-accent); cursor:pointer; font-size:12px; }
+.lyric-split-section-head button:hover:not(:disabled),.lyric-split-suggestion button:hover:not(:disabled) { background:var(--desktop-soft); }
+.lyric-split-part .lyric-split-original { font:17px/1.55 var(--desktop-font-family); color:var(--desktop-ink); }
+.lyric-split-part label { display:grid; gap:4px; }
+.lyric-split-part textarea { min-height:54px; padding:7px; font-size:13px; }
+.lyric-split-suggestion { margin-top:7px; padding:6px; border-radius:6px; background:var(--desktop-soft); }
+@media(max-width:640px) { .lyric-split-parts { grid-template-columns:1fr; } }
+
+.lyric-split-restore { padding:10px 12px; border:1px solid var(--desktop-border); border-radius:8px; background:var(--desktop-bg); }
+.lyric-split-restore-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.lyric-split-restore-actions button { border:1px solid var(--desktop-border); padding:6px 9px; border-radius:6px; background:var(--desktop-surface); color:var(--desktop-accent); cursor:pointer; }
+.lyric-split-restore-actions button:last-child { border-color:var(--desktop-accent); }
