@@ -13,9 +13,9 @@
     "branch": "Windows-exe",
     "reviewedCommit": "4b6709c834f0b397ae3db390fc4949a7cd93e426",
     "guide": "WINDOWS_HANDOFF.md",
-    "status": "已有部分实现，按当前规范待验收"
+    "status": "本机 1.4.4 测试包隔离互读通过，公开提交与测试包须分别核实"
   },
-  "evidence": "source-review",
+  "evidence": "source-review and isolated interoperability tests",
   "crossDeviceAcceptance": "pending",
   "optionalExtensions": {
     "compact": {
@@ -57,5 +57,14 @@
       "windows": "waiting",
       "spec": "tasks/S3.md"
     }
+  },
+  "isolatedTests": {
+    "windows": "1.4.4",
+    "formats": [
+      3,
+      4
+    ],
+    "androidNativeWebDav": "synthetic-data-tested",
+    "scope": "WINDOWS_HANDOFF.md"
   }
 }
