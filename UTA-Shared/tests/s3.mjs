@@ -32,3 +32,43 @@ files[4].etag=tag
 assert.equal(await pruneHistory({...request,verify:async()=>{},expected:plan.remove}),2)
 assert.deepEqual(removed,plan.remove.map(f=>f.name))
 console.log('S3 通过：来源隔离、保留策略、回读失败、弱版本与条件清理')
+
+// 模拟坚果云返回裸版本。数据只在内存中，测试适配器不得请求网络。
+const scoped={...config,url:'https://dav.jianguoyun.com/dav/synthetic/',nutstorePrune:true}
+let synthetic=files.slice(0,5).map(f=>({...f,etag:f.etag.slice(1,-1)}))
+for(const f of synthetic)remember(scoped,storage,f.name,{verified:true,etag:f.etag,size:f.size,sha256:'a'.repeat(64),pinned:f.name===files[1].name})
+// 官方坚果云未设置时也使用兼容规则，明确关闭仍走严格模式。
+const implicit={url:scoped.url,username:scoped.username,keepRecent:scoped.keepRecent}
+const preview=historyPlan(synthetic,scoped,storage,now)
+assert.deepEqual(historyPlan(synthetic,implicit,storage,now).remove,preview.remove)
+assert.deepEqual(preview.remove.map(f=>f.name),[files[2].name,files[0].name])
+for(const patch of [{nutstorePrune:false},{nutstorePrune:'true'}]){
+  assert.equal(historyPlan(synthetic,{...scoped,...patch},storage,now).remove.length,0)
+}
+const read=async()=>synthetic
+await assert.rejects(pruneHistory({...request,config:scoped,list:read,verify:async()=>{},remove:async()=>{}}))
+assert.equal(await pruneHistory({...request,config:scoped,list:read,verify:async()=>{},
+  remove:async f=>{synthetic=synthetic.filter(x=>x.name!==f.name)}}),2)
+assert.deepEqual(synthetic.map(f=>f.name),[files[1],files[3],files[4]].map(f=>f.name))
+console.log('S3 兼容清理通过，默认兼容与手动关闭、保留标记、删除后目录确认')
+
+// 同一份模拟目录对照自动上限和手动保留数。旧 v3 虽不在最近十份内，仍受格式保护。
+for(const manual of [false,true]){
+  const scope={url:scoped.url,username:'batch-'+manual,autoPrune:true}
+  const snapshots=Array.from({length:27},(_,i)=>{
+    const prefix=i===0?'UTA-':'UTA4-'
+    const name=prefix+'2026-12-16T10-01-'+String(i).padStart(2,'0')+'-000Z-'+owner+'-12345678.uta-backup'
+    const etag='batch-'+i
+    remember(scope,storage,name,{verified:true,etag,size:128,sha256:'a'.repeat(64)})
+    return {name,etag,size:128,modified:new Date(now-(60-i)*1000).toUTCString()}
+  })
+  let items=[...snapshots,files[5],files[6]]
+  const candidates=historyPlan(items,scope,storage,now).remove
+  assert.deepEqual(candidates.map(f=>f.name),snapshots.slice(1,17).reverse().map(f=>f.name))
+  const total=await pruneHistory({...request,config:scope,list:async()=>items,verify:async()=>{},
+    confirmRemoval:true,remove:async f=>{items=items.filter(item=>item.name!==f.name)},
+    ...(manual?{expected:candidates}:{requiredLatest:snapshots.at(-1).name})})
+  assert.equal(total,manual?16:10)
+  assert.deepEqual(items,[snapshots[0],...snapshots.slice(1,manual?1:7),...snapshots.slice(17),files[5],files[6]])
+}
+console.log('PASS S3 混合版本保护、自动上限与手动全量确认')

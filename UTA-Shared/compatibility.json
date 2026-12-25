@@ -6,20 +6,50 @@
   },
   "android": {
     "branch": "android-dev",
-    "reviewedCommit": "c9979b0fa2e13bc8e12b79eda385b548c6d11bb5"
+    "reviewedCommit": "9b62040b0a7fd1634d9ae1dd15e4a92089b472ca",
+    "compact": "仅安卓未发布工作区已验，公开提交写 v3"
   },
   "windows": {
     "branch": "Windows-exe",
-    "reviewedCommit": "61a0c48572b53abea13d51da1da4487ee5de1544"
+    "reviewedCommit": "4b6709c834f0b397ae3db390fc4949a7cd93e426",
+    "guide": "WINDOWS_HANDOFF.md",
+    "status": "已有部分实现，按当前规范待验收"
   },
   "evidence": "source-review",
   "crossDeviceAcceptance": "pending",
   "optionalExtensions": {
+    "compact": {
+      "version": 4,
+      "defaultWrite": true,
+      "requires": [
+        "gzip",
+        "gunzip",
+        "sha256"
+      ],
+      "prefix": "UTA4-",
+      "android": "local-tested",
+      "windows": "waiting",
+      "spec": "tasks/S4.md",
+      "defaultWriteScope": "支持所需能力且未明确关闭的安卓 S4 开发版"
+    },
     "syncV2": {
       "version": 1,
       "android": "local-tested",
       "windows": "waiting",
       "spec": "tasks/S2.md"
+    },
+    "nutstorePrune": {
+      "android": "local-tested",
+      "windows": "waiting",
+      "default": true,
+      "onlyHost": "dav.jianguoyun.com",
+      "spec": "tasks/S3.md"
+    },
+    "selectedSnapshotDeletion": {
+      "android": "local-tested",
+      "windows": "waiting",
+      "automatic": false,
+      "spec": "tasks/S3.md"
     },
     "history": {
       "version": 1,
