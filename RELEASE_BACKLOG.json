@@ -22,16 +22,16 @@
     }
   },
   "lastPublished": {
-    "version": "2.2.1",
-    "versionCode": 37,
-    "commit": "b79cf06727408b4e613334d7d6f17cf518aee781",
-    "tag": "v2.2.1",
-    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.1",
-    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.1",
-    "asset": "UTA-Android-2.2.1.apk",
-    "size": 33699397,
-    "sha256": "05f12197a1603bf2b6de573394418e3d47bd94e59827c84c1dbd152a0ccfded9",
-    "publishedOn": "2026-12-21",
+    "version": "2.2.2",
+    "versionCode": 38,
+    "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+    "tag": "v2.2.2",
+    "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+    "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+    "asset": "UTA-Android-2.2.2.apk",
+    "size": 33707441,
+    "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+    "publishedOn": "2026-12-27",
     "branch": "android-dev"
   },
   "currentLocalInstall": {
@@ -44,8 +44,8 @@
   },
   "reminder": {
     "lastRemindedItemIds": [],
-    "lastRemindedOn": "2026-12-21",
-    "userDecision": "用户明确授权 2.2.1 双平台发布与 android-dev 源码推送，全部核验通过，结转本批 6 项。"
+    "lastRemindedOn": "2026-12-27",
+    "userDecision": "用户同意云同步验证通过后发布。2.2.2 安卓源码已推送，GitHub 和 Gitee 正式版附件与本地签名包 SHA-256 一致，结转本批 6 项。"
   },
   "items": [
     {
@@ -53,7 +53,7 @@
       "type": "feature",
       "title": "云同步自动略过已确认的异号同曲",
       "summary": "扫描和导入预览使用相同的歌曲身份规则。唯一匹配的同曲不再提示重复核对，新歌和身份冲突仍需确认，保留本机学习记录。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-25",
       "completedOn": "2026-12-25",
       "verification": [
@@ -67,14 +67,28 @@
         "tests/cloudSync.test.mjs",
         "README.md",
         "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261224-129",
       "type": "feature",
       "title": "手动选择删除旧版及其他设备的云备份",
       "summary": "历史备份可按来源勾选旧快照、核对并确认删除，逐份验证结果。自动清理仍仅限本机，所有附件受保护。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-24",
       "completedOn": "2026-12-24",
       "verification": [
@@ -95,14 +109,28 @@
         "README.md",
         "docs/WEBDAV_BACKUP_FORMAT.md",
         "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261224-128",
       "type": "feature",
       "title": "默认精简云备份与空间明细",
       "summary": "支持压缩的设备默认开启精简备份，可手动关闭。区分主文件与上传总量，按内容复用歌曲目录、封面、头像和音频。历史备份区分两种格式并显示分项容量，继续支持兼容备份。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-24",
       "completedOn": "2026-12-24",
       "verification": [
@@ -126,14 +154,28 @@
         "README.md",
         "docs/WEBDAV_BACKUP_FORMAT.md",
         "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261224-127",
       "type": "fix",
       "title": "坚果云备份自动清理与结果提示",
       "summary": "坚果云默认兼容清理，保留本机最近 10 份。手动预览全部候选后一次确认，自动清理仍需开启。回读核对本机快照，逐份确认删除结果，显示已清理数量及暂停原因，不删除附件和其他设备备份。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-24",
       "completedOn": "2026-12-24",
       "verification": [
@@ -157,14 +199,28 @@
         "tests/cloudRecoveryIsolation.test.mjs",
         "tests/androidMine.test.mjs",
         "README.md"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261222-126",
       "type": "fix",
       "title": "点开本句 AI 解析不再中断播放",
       "summary": "查看、首次生成和收起解析时保持当前播放状态。逐句仍在句尾停止，跟唱和循环跟读按原设置继续。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-22",
       "completedOn": "2026-12-22",
       "verification": [
@@ -176,14 +232,28 @@
         "tests/analysisPlayback.test.mjs",
         "src/android-ui/AndroidHelp.jsx",
         "README.md"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FIX-20261221-125",
       "type": "fix",
       "title": "修复每次升级版本后重复弹出学习偏好引导",
       "summary": "学习偏好引导改为首次使用一次性展示：设置或跳过时写入本机完成标记，并兼容旧版本号标记与已完成用户，升级任何版本不再重复弹出。",
-      "status": "verified",
+      "status": "released",
       "startedOn": "2026-12-21",
       "completedOn": "2026-12-21",
       "verification": [
@@ -196,7 +266,21 @@
         "tests/learningOnboarding.test.mjs",
         "README.md",
         "src/android-ui/AndroidHelp.jsx"
-      ]
+      ],
+      "releasedOn": "2026-12-27",
+      "release": {
+        "version": "2.2.2",
+        "versionCode": 38,
+        "commit": "6bb099992cd39a153362c2b25f139170b3d1a89e",
+        "tag": "v2.2.2",
+        "url": "https://github.com/meilawiet/Japanese-song-learning-website/releases/tag/v2.2.2",
+        "giteeUrl": "https://gitee.com/git277992790/UTA/releases/tag/v2.2.2",
+        "asset": "UTA-Android-2.2.2.apk",
+        "size": 33707441,
+        "sha256": "08bddf75c3b47ffa42adfa0be5ba81c8297f80cfcb519252bb88957bfa2b4d28",
+        "publishedOn": "2026-12-27",
+        "branch": "android-dev"
+      }
     },
     {
       "id": "FEAT-20261221-124",
