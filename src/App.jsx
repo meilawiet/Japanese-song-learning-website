@@ -66,6 +66,7 @@ import { applyDesktopFont, normalizeDesktopFont } from './lib/desktopFonts'
 import { inspectCloudBackup } from './lib/cloudBackup'
 import { wrapCloudBackup,restoreCloudData } from './lib/cloudData'
 import { collectCloudExtras } from './lib/cloudData'
+import { savedStudyStats } from './lib/desktopCrossPlatform.js'
 import { digestAudio, restoreCrossPlatformSnapshot } from './lib/desktopCrossPlatform'
 import { importCloudSongs, mergeNewCloudSongLearning, readCloudImportStorage } from './lib/desktopCloudSongImport'
 import { captureMerge } from './lib/desktopMerge.js'
@@ -1717,6 +1718,7 @@ export default function App() {
     checkCrossPlatformReady()
     const state = structuredClone(crossPlatformState())
     const songs = await loadLocalSongs(), { extras, avatar } = await collectCloudExtras(includeKey)
+    Object.assign(extras,savedStudyStats())
     extras.syncV2=captureMerge(songs,state.progress,localStorage)
     return { songs, state, extras, avatar }
   }

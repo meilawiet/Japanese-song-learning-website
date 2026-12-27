@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { setRetry, historyLog, nextSyncDelay, readSyncState, markDirty, synchronize } from './desktopSync.js'
-import { identifySongs, localAudioHashes } from './desktopCloudIdentity.js'
 import { cleanDesktopHistory, resumeReceipts, digestAudio, listCrossPlatformSnapshots, previewCrossPlatformSnapshot, uploadCrossPlatformSnapshot, tryStartDesktopWebDavOperation } from './desktopCrossPlatform.js'
 import { sharedProgress } from './cloudAudioCatalog.js'
 
@@ -15,10 +14,11 @@ export async function autoClean(config,name,active,signal){
     if(!n)return ''
     historyLog(config,'已清理 '+n+' 份历史备份')
     return '，已清理 '+n+' 份历史备份'
-  }catch{
+  }catch(error){
     await listCrossPlatformSnapshots(config,signal,false).catch(()=>{})
-    historyLog(config,'清理已停止，请刷新历史备份')
-    return '，清理已停止，请刷新历史备份'
+    const result=(error.confirmed?'已清理 '+error.confirmed+' 份，':'')+'清理已停止，请刷新历史备份'
+    historyLog(config,result)
+    return '，'+result
   }
 }
 export async function runDesktopSync(config,collect,options={}) {
@@ -30,11 +30,7 @@ export async function runDesktopSync(config,collect,options={}) {
     list:async()=> (await listCrossPlatformSnapshots(config,options.signal,false)).filter(f=>!localReceipts[f.name]?.quarantined),
     download:name=>previewCrossPlatformSnapshot(config,name,options),
     inspect:value=>value,
-    compare:async(local,remote)=>{
-      const hashes=await localAudioHashes(local,remote,blob=>digestAudio(blob,options.signal))
-      const {added,conflicts}=identifySongs(local,remote,hashes)
-      return {added,similar:conflicts.map(x=>x.id)}
-    },
+    digestAudio:blob=>digestAudio(blob,options.signal),
     create:async()=>{
       const data=await collect(false)
       data.state.progress=sharedProgress(data.state.progress)
@@ -74,9 +70,10 @@ export function useDesktopSync(ready,collect,inputs) {
       const dirty=v.outbox?.at
       const wait=nextSyncDelay(config,last,Date.now(),dirty)
       if(wait===null) return
+      const waitingForReview=v.pending?.identityChecked===true && (!v.outbox || v.pending.revision===v.outbox.revision)
       const due=retryAt || (delay!=null ? Date.now()+delay :
         first && config.startup ? start :
-        v.pending || (dirty && v.outbox.deferred) ? last+(config.mode==='realtime'?600000:config.syncSeconds*1000) :
+        waitingForReview || (dirty && v.outbox.deferred) ? last+(config.mode==='realtime'?600000:config.syncSeconds*1000) :
         Date.now()+wait)
       timer=setTimeout(attempt,Math.max(0,Math.min(2147483647,due-Date.now())))
     }

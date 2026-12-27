@@ -7,7 +7,7 @@ const MAX_HEADER=16*1024*1024
 
 // 云备份在旧学习备份外加资料、原始头像、对话和 AI 配置，保持旧备份可读。
 // JSON.parse ignores duplicate keys. Compare decoded field names within each object.
-function checkHeaderKeys(text) {
+export function checkHeaderKeys(text) {
   const stack=[]
   for(const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"\s*:?|[{}]/g)){
     if(token==='{') stack.push(new Set())
@@ -48,6 +48,13 @@ export async function inspectCloudBackup(file) {
     if (typeof extras.createdAt !== 'string' || !Number.isFinite(Date.parse(extras.createdAt))) throw new Error('云快照时间无效。')
     if (extras.recent != null && (typeof extras.recent !== 'object' || Array.isArray(extras.recent) || ['learn', 'sing'].some(key => extras.recent[key] != null && typeof extras.recent[key] !== 'string'))) throw new Error('最近学习记录格式无效。')
     if (file.size > 500 * 1024 * 1024 || inspection.manifest.version !== 1 || inspection.manifest.songs.length || inspection.audioBytes) throw new Error('跨端快照必须使用空歌曲的学习核心 v1。')
+    if (Object.hasOwn(extras,'studyStats')) {
+      const stats=extras.studyStats
+      if (stats?.version!==1 || !Number.isSafeInteger(stats.totalMs) || stats.totalMs<0 ||
+        !Array.isArray(stats.days) || stats.days.length>20000 || stats.days.some(day=>
+          typeof day!=='string' || !/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+          new Date(day).toISOString().slice(0,10)!==day)) throw Error('学习统计格式无效。')
+    }
     const songs = songsFromCloudCatalog(extras.catalog, file.webDavOrigin || '')
     if(Object.hasOwn(extras,'syncV2'))validateMerge(extras.syncV2,songs,inspection.manifest.progress)
     const avatar = extras.avatarSize ? file.slice(start + extras.coreSize, file.size, extras.avatarType) : null

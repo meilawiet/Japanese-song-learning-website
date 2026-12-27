@@ -1,16 +1,16 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { deviceLabel, historyPlan, setPinned } from '../lib/desktopHistory.js'
+import { deviceLabel, historyPlan, setPinned, nutstoreMode, isNutstore } from '../lib/desktopHistory.js'
 import { autoClean, runDesktopSync } from '../lib/useDesktopSync.js'
 import { acceptSnapshot } from '../lib/desktopSync.js'
 import { useSettingsValidation } from './SettingsValidation'
 import { Cloud, Download, Eye, EyeOff, FolderOpen, LoaderCircle, RefreshCw, Save, Upload, X } from 'lucide-react'
-import { cleanDesktopHistory, digestAudio, listCrossPlatformSnapshots, uploadCrossPlatformSnapshot, previewCrossPlatformSnapshot, downloadPendingAudio, normalizedWebDav, tryStartDesktopWebDavOperation } from '../lib/desktopCrossPlatform.js'
+import { otherSources, deleteSelectedSnapshots, cleanDesktopHistory, digestAudio, listCrossPlatformSnapshots, uploadCrossPlatformSnapshot, previewCrossPlatformSnapshot, downloadPendingAudio, normalizedWebDav, tryStartDesktopWebDavOperation } from '../lib/desktopCrossPlatform.js'
 import { loadLocalSongs } from '../lib/localSongStore.js'
 import { importCloudSongs } from '../lib/desktopCloudSongImport.js'
 import { useDesktopUnsavedDraft } from '../lib/useDesktopUnsavedDraft.js'
 import '../crossPlatform.css'
 
-const emptyConfig = { url: '', username: '', password: '', autoUpload: false, mode: "manual", auto:false, startup:false, syncSeconds:86400, autoPrune:false, keepRecent:5 }
+const emptyConfig = { url: '', username: '', password: '', autoUpload: false, mode: "manual", auto:false, startup:false, syncSeconds:86400, autoPrune:false, keepRecent:10, compact:false }
 const transferPhases = { upload: '正在上传文件', download: '正在下载文件', confirmed: '服务器已确认文件' }
 function readableBytes(value) {
   if (!Number.isFinite(value) || value < 0) return '大小未知'
@@ -21,6 +21,32 @@ function readableBytes(value) {
 function dateLabel(value, fallback) {
   const timestamp = Date.parse(value)
   return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString('zh-CN') : fallback
+}
+
+function OtherSnapshots({files,config,disabled,onDelete}) {
+  const groups=otherSources(files,config)
+  const [source,setSource]=useState('')
+  const [selected,setSelected]=useState([])
+  const items=groups.get(source)||[]
+  if(!groups.size)return null
+  return <details className="sync-other">
+    <summary>旧版与其他设备备份</summary>
+    <p className="cross-platform-warning">永久删除后，所有设备都会失去对应的云端恢复点。这里看不到其他设备的保留标记。旧版文件无法确定来源。</p>
+    <label>选择来源<select disabled={disabled} value={source} onChange={e=>{setSource(e.target.value);setSelected([])}}>
+      <option value="">请选择一个来源</option>
+      {[...groups].map(([id,rows])=><option key={id} value={id}>{id==='legacy'?'旧版':deviceLabel(rows[0].name,'')} · {rows.length} 份</option>)}
+    </select></label>
+    {items.map(({name,size,modified},i)=><label key={name} className="cross-platform-checkbox">
+      <input type="checkbox" disabled={disabled} checked={selected.includes(name)}
+        onChange={e=>setSelected(e.target.checked?[...selected,name]:selected.filter(n=>n!==name))}/>
+      {i===0?'最新可选 · ':''}{dateLabel(modified,name)} · {name.startsWith('UTA4-')?'v4':'v3'} · {readableBytes(size)} · {name.slice(-19,-11)}
+    </label>)}
+    <button type="button" disabled={disabled||!selected.length} onClick={()=>{
+      const names=selected.slice()
+      setSelected([])
+      onDelete(source,names)
+    }}>核对所选备份（{selected.length}）</button>
+  </details>
 }
 
 export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, onAudioReady, onSongsUploaded, autoUploadStatus, pendingUploads, onBusyChange, externalBusy = false }) {
@@ -102,6 +128,7 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
   function update(field, value) {
     validation.clear()
     setConfig(previous => ({ ...previous, [field]: value,
+      ...(field==='url'?{nutstorePrune:isNutstore(savedConfig)?savedConfig.nutstorePrune:undefined}:{}),
       ...(field==='mode'?{auto:value!=='manual',autoUpload:false}:{}),
       ...(['username','url'].includes(field)?{autoUpload:false,auto:false,mode:'manual',autoPrune:false}:{}) }))
     setFiles(null); setPreview(null); setError(''); setMessage('')
@@ -125,7 +152,8 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
       return alive.current && !controller.signal.aborted
     } catch (failure) {
       if (alive.current) {
-        if (controller.signal.aborted || failure.name === 'AbortError') setMessage('操作已取消。已上传的音频会保留，重试时可复用。')
+        if (controller.signal.aborted || failure.name === 'AbortError') setMessage(
+          label.includes('清理')||label.includes('所选备份')?'清理已停止。已删除的文件无法撤销，请刷新列表核对。':'操作已取消。已上传的附件会保留，重试时可复用。')
         else setError(failure.message || '操作失败，请检查连接后重试。')
       }
       return false
@@ -149,7 +177,7 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
   function saveConfig() {
     if (disabled || !validateConfig()) return false
     if(config.auto && !window.confirm('允许按所选方式自动上传歌曲、学习进度、个人资料、对话和 AI 配置到 '+new URL(config.url).host+'？不含 API Key。')) return false
-    if(config.autoPrune && !savedConfig.autoPrune && !window.confirm('启用自动清理？只有新备份已回读校验后才会清理本机超出保留范围的历史快照。每次最多删除 10 份，删除后无法撤销。'))return false
+    if(config.autoPrune && (!savedConfig.autoPrune || (risk&&!nutstoreMode(savedConfig))) && !window.confirm(risk+'启用自动清理？只有新备份已回读校验后才会清理本机超出保留范围的历史快照。每次最多删除 10 份，删除后无法撤销。'))return false
     const payload={...config}
     if(config.autoUpload){delete payload.auto;delete payload.mode}
     return run('保存连接配置', async () => {
@@ -204,11 +232,13 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
     }
   }
   const history=files && config.url ? historyPlan(files,config,localStorage) : null
-  const targets=history?.remove.slice(0,10)||[]
+  const targets=history?.remove||[]
+  const risk=nutstoreMode(config)?'坚果云无引号版本仅在删除前复核，同名文件若在复核后被替换，可能误删。':''
+  const usage=files?.usage
   const targetSize=targets.reduce((n,x)=>n+x.size,0)
   function clean(){
     if(!targets.length || configDirty || disabled)return
-    if(!window.confirm('将从云端永久删除本机的 '+targets.length+' 份历史快照，共 '+readableBytes(targetSize)+'。独立音频和其他设备的文件不受影响。确认删除？'))return
+    if(!window.confirm(risk+'将从云端永久删除本机的 '+targets.length+' 份历史快照，共 '+readableBytes(targetSize)+'。独立音频和其他设备的文件不受影响。确认删除？'))return
     void run('核对备份并清理',async ({signal})=>{
       try{
         const count=await cleanDesktopHistory(savedConfig,{signal,expected:targets,requiredLatest:history.latest.name})
@@ -216,6 +246,20 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
       }finally{
         setFiles(null)
         if(!signal.aborted)setFiles(await listCrossPlatformSnapshots(savedConfig,signal,false))
+      }
+    })
+  }
+  function deleteOther(source,names){
+    if(disabled||configDirty||recovery||!names.length)return
+    if(!window.confirm('请核对以下云端快照：\n'+names.join('\n')))return
+    if(!window.confirm(risk+'永久删除这 '+names.length+' 份备份？所有设备都将失去这些恢复点，无法撤销。'))return
+    void run('逐份核对所选备份',async options=>{
+      try{
+        const count=await deleteSelectedSnapshots(savedConfig,files,source,names,options.signal)
+        setMessage('已确认删除 '+count+' 份所选备份。')
+      }finally{
+        setFiles(null)
+        if(!options.signal.aborted)setFiles(await listCrossPlatformSnapshots(savedConfig,options.signal,false))
       }
     })
   }
@@ -236,20 +280,29 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
           catch { if (alive.current) setError('快照已上传，本机自动上传队列尚未更新。') }
         }
       }
-      if (alive.current) setMessage(`快照已上传：${result.songs} 首歌曲，新增 ${result.uploaded} 份音频，复用 ${result.reused} 份音频；新增音频 ${readableBytes(result.uploadedBytes)}。${includeKey ? '本次包含 API Key。' : '未包含 API Key。'}${cleaned}`)
+      if (alive.current) setMessage(`快照已上传（${result.name.startsWith('UTA4-')?'v4':'v3'}）：${result.songs} 首歌曲，新增 ${result.uploaded} 份音频，复用 ${result.reused} 份音频，本次共上传 ${readableBytes(result.totalBytes||0)}。${includeKey ? '本次包含 API Key。' : '未包含 API Key。'}${cleaned}`)
       // Publishing succeeded even if a later directory refresh fails.
       try { const resultFiles = await listCrossPlatformSnapshots(config, options.signal); if (alive.current) setFiles(resultFiles) }
       catch (failure) { if (!options.signal.aborted && alive.current) setError(`快照已上传，但列表刷新失败：${failure.message || '请重新刷新列表。'}`) }
     })
   }
-  function addSongs(merge=false) {
+  async function checkPreview(options){
+    const file=preview.cloudFile
+    const fresh=await previewCrossPlatformSnapshot(config,preview.snapshotName,options)
+    if(!file?.sha256||fresh.cloudFile.sha256!==file.sha256||fresh.origin!==preview.origin){
+      setPreview(null)
+      throw Error('云端快照已变化，请刷新后重新预览。')
+    }
+    options.signal.throwIfAborted()
+  }
+  function addSongs() {
     if(!preview || disabled || recovery) return
-    if(merge && !window.confirm('确认添加新歌并合并学习记录？'+mergeNote+'。冲突项按预览处理，当前歌词、音频及个人设置保留。')) return
-    void run(merge?'合并学习记录':'准备添加新歌',async options=>{
-      const result=await onRestore(preview,{mode:'add',merge,expected:preview.summary,...options})
+    void run('准备添加新歌',async options=>{
+      await checkPreview(options)
+      const result=await onRestore(preview,{mode:'add',merge:false,expected:preview.summary,...options})
       accept()
       if(alive.current){
-        setMessage((merge?'学习记录已合并。':'')+'已添加 '+result.records.length+' 首新歌，跳过 '+result.skipped+' 首已有或待核对歌曲。')
+        setMessage('已添加 '+result.records.length+' 首新歌，跳过 '+result.skipped+' 首已有或待核对歌曲。')
         setPreview(null)
       }
       await refreshPending()
@@ -260,6 +313,7 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
     const aiNote = aiPolicy === 'snapshot' && preview.extras.ai && !preview.extras.ai.api_key ? '\n快照没有 AI Key，所选恢复方式会清空本机 AI Key。' : ''
     if (!window.confirm(`将用此快照整体替换本机导入歌曲、学习记录、个人资料和对话，不会合并两端修改。程序会先保存本机恢复点。${aiNote}\n确定恢复吗？`)) return
     void run('准备恢复', async options => {
+      await checkPreview(options)
       const result = await onRestore(preview, { aiPolicy, ...options })
       if (alive.current) {
         setPreview(null)
@@ -271,8 +325,6 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
 
   const previewSongs = preview?.catalogSongs || []
   const summary=preview?.summary
-  const merge=summary?.merge
-  const mergeNote=merge ? '掌握新增 '+merge.learned+' 句，撤销 '+merge.removed+' 句。移出熟词 '+merge.removedWords+' 个，移出歌单成员 '+merge.removedMembers+' 首，删除歌单 '+merge.removedLists+' 个' : ''
   const newSongs=previewSongs.filter(s=>summary.ids.includes(s.id))
   const similar=summary?.conflicts.map(c=>c.id)||[]
   const newSongIds = new Set(newSongs.map(song => song.id))
@@ -285,8 +337,13 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
       <h4>{mode==='legacy'?'仅自动上传新歌':autoUploadStatus?.label || '手动同步'}</h4>
       {autoUploadStatus?.retryAt>Date.now() && mode!=='manual' && <p>计划重试　{new Date(autoUploadStatus.retryAt).toLocaleTimeString()}</p>}
       <small>上次检查　{autoUploadStatus?.last?new Date(autoUploadStatus.last).toLocaleString():'暂无记录'}</small>
-      <p>日常同步只添加新歌，保留本机已有歌曲和学习记录。仅进度有变化的云端快照将自动略过。</p>
-      {autoUploadStatus?.pending && <p className="cross-platform-warning">新歌 {autoUploadStatus.pending.count} 首，待核对 {autoUploadStatus.pending.similar} 首。自动上传已暂停。</p>}
+      <p>日常同步只添加新歌，保留本机已有歌曲和学习记录。已确认的同曲会自动跳过，疑似重复或音频冲突时请先核对。</p>
+      {autoUploadStatus?.pending && <p className="cross-platform-warning">
+        {autoUploadStatus.pending.identityChecked===true
+          ? <>新歌 {autoUploadStatus.pending.count} 首，需核对 {autoUploadStatus.pending.similar} 首。</>
+          : '待重新识别同曲。'}
+        请点击「查看变更」核对。{config.auto?'自动上传已暂停。':''}
+      </p>}
       <div className="cross-platform-actions">
         <button type="button" className="cross-platform-primary" disabled={disabled||!!recovery||configDirty||!savedConfig.url} onClick={()=>sync(false)}>立即同步</button>
         <button type="button" disabled={disabled||!!recovery||configDirty||!savedConfig.url} onClick={()=>sync(true)}>查看变更</button>
@@ -312,11 +369,15 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
       {mode==='realtime' && <small>最后一次编辑 15 秒后同步，空闲时每 10 分钟检查。隐藏窗口时暂停。</small>}
       {mode==='scheduled' && <label>间隔秒数（0 暂停）<input type="number" min="0" max="2147483" step="1" required value={config.syncSeconds} onChange={e=>update('syncSeconds',e.target.value===''?'':Number(e.target.value))}/></label>}
       {config.auto && <label className="cross-platform-checkbox"><input type="checkbox" checked={config.startup} onChange={e=>update('startup',e.target.checked)}/>启动时立即检查</label>}
+      <label className="cross-platform-checkbox"><input type="checkbox" checked={config.compact} disabled={mode==='legacy'} onChange={e=>update('compact',e.target.checked)}/>上传精简快照 v4</label>
+      <p>{config.compact?'目录、封面和头像单独保存，迁移时请保留整个云目录。旧客户端需要关闭精简后重新上传。':'上传兼容快照 v3。可读取 v3 和 v4，开启精简后可复用目录与图片。'}</p>
       {mode!=='legacy' && <details className="sync-retention">
         <summary>备份保留设置 · {config.autoPrune?'自动清理已开启':'自动清理已关闭'}</summary>
         <label>至少保留最近 <input type="number" min="1" max="100" required step="1" value={config.keepRecent}
           onChange={e=>update('keepRecent',e.target.value===''?'':Number(e.target.value))}/> 份本机快照</label>
-        <p>另外保留近 7 天每天、近 30 天每周的最新一份，以及所有标记保留的快照。按 UTC 计算。</p>
+        <p>始终保留每种格式最新的已验证本机快照和所有标记保留的快照。{!risk&&'另保留近 7 天每日、近 30 天每周的最新一份，按 UTC 计算。'}</p>
+        {isNutstore(config)&&<label className="cross-platform-checkbox"><input type="checkbox" checked={nutstoreMode(config)} onChange={e=>update('nutstorePrune',e.target.checked)}/>坚果云兼容清理（按份数保留）</label>}
+        {risk&&<p className="cross-platform-warning">{risk}关闭兼容清理后仅接受强 ETag。</p>}
         <label className="cross-platform-checkbox"><input type="checkbox" checked={config.autoPrune} onChange={e=>update('autoPrune',e.target.checked)}/>新上传校验成功后自动清理，每次最多 10 份</label>
       </details>}
       <div className="cross-platform-actions">
@@ -336,20 +397,23 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
     {error && <p className="settings-message error" role="alert">{error}</p>}
     {message && <p className="settings-message success" role="status">{message}</p>}
 
-    <section className="cross-platform-snapshots" aria-label="云端快照"><div className="cross-platform-section-heading"><div><h4>云端快照</h4><p>按来源查看备份。统计与清理均不包含独立音频。</p></div><button type="button" disabled={disabled} onClick={() => run('读取云端快照', options => readFiles(options, '云端快照列表已更新。'))}><RefreshCw size={15}/> 刷新列表</button></div>
+    <section className="cross-platform-snapshots" aria-label="云端快照"><div className="cross-platform-section-heading"><div><h4>云端快照</h4><p>按来源查看备份。清理快照会保留全部独立附件。</p></div><button type="button" disabled={disabled} onClick={() => run('读取云端快照', options => readFiles(options, '云端快照列表已更新。'))}><RefreshCw size={15}/> 刷新列表</button></div>
+      {usage&&<p>v3 {readableBytes(usage.v3)} · v4 {readableBytes(usage.v4)} · 目录 {readableBytes(usage.catalog)} · 封面 {readableBytes(usage.cover)} · 头像 {readableBytes(usage.avatar)} · 音频 {readableBytes(usage.audio)}</p>}
       {history && files.length>0 && <div className="sync-history">
         <b>{files.length} 份快照 · {readableBytes(history.total)}{files.some(f=>f.size<0)?'（部分大小未知）':''}</b>
         {history.devices.map((d,i)=><div key={i}>{d.label} · {d.count} 份 <small>最近 {d.latest?new Date(d.latest).toLocaleString():'时间未知'}</small></div>)}
         {history.quarantined.size>0 && <p className="cross-platform-warning">有 {history.quarantined.size} 份快照校验异常，已隔离并保留。</p>}
-        {!history.safe ? <small>没有可核验的本机最新备份，或服务器未提供强 ETag。已停用清理。</small> :
+        {!history.safe ? <small>没有可核验的本机最新备份，或服务器未提供可核验的版本。已停用清理。</small> :
          targets.length ? <details><summary>可清理 {targets.length} 份 · {readableBytes(targetSize)}</summary>
           {targets.map(f=><p key={f.name}>{dateLabel(f.modified,f.name)} · {readableBytes(f.size)}</p>)}
           <button type="button" disabled={disabled||configDirty||!!recovery} onClick={clean}>确认清理本机历史快照</button>
          </details> : <small>暂无可清理的历史快照</small>}
       </div>}
-      {files === null ? <p className="cross-platform-empty">测试连接或刷新列表后，可查看另一端上传的快照。</p> : files.length === 0 ? <p className="cross-platform-empty">目录内还没有资料快照，可先在任一端上传。</p> : <ul>{files.map((file,i) => <li key={file.name+i}><div><b>{dateLabel(file.modified, file.name)}</b><small title={file.name}>{deviceLabel(file.name,history.owner)} · {history.quarantined.has(file.name)?'校验异常 · ':''}{file.name}</small><small>{readableBytes(file.size)}</small></div>
+      {files?.length>0 && !configDirty && <OtherSnapshots key={JSON.stringify(files)} files={files}
+        config={savedConfig} disabled={disabled||!!recovery} onDelete={deleteOther}/>}
+      {files === null ? <p className="cross-platform-empty">测试连接或刷新列表后，可查看另一端上传的快照。</p> : files.length === 0 ? <p className="cross-platform-empty">目录内还没有资料快照，可先在任一端上传。</p> : <ul>{files.map((file,i) => <li key={file.name+i}><div><b>{dateLabel(file.modified, file.name)}</b><small title={file.name}>{file.name.startsWith('UTA4-')?'v4':'v3'} · {deviceLabel(file.name,history.owner)} · {history.quarantined.has(file.name)?'校验异常 · ':''}{file.name}</small><small>{readableBytes(file.size)}</small></div>
         {history.verified.includes(file) && <button type="button" disabled={disabled||configDirty} onClick={()=>{
-          try{setPinned(config,file,!history.pinned.has(file.name));setFiles([...files])}catch(e){setError(e.message)}
+          try{setPinned(config,file,!history.pinned.has(file.name));setFiles(Object.assign([...files],{usage}))}catch(e){setError(e.message)}
         }}>{history.pinned.has(file.name)?'取消保留':'标记保留'}</button>}
         <button type="button" disabled={disabled} onClick={() => run('下载快照并预览', async options => { const inspection = await previewCrossPlatformSnapshot(config, file.name, options); await refreshPending(); if (alive.current) { await showPreview(inspection,options) } })}><Download size={15}/> 下载并预览</button></li>)}</ul>}</section>
 
@@ -366,8 +430,7 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
       {pendingNewSongs > 0 && <p>{pendingNewSongs} 首新歌包含云端音频，添加后可以按需下载。</p>}
       {newSongs.length === 0 && <p>这份快照里没有新歌。</p>}
       {summary.matched.map(m=><p key={m.id}>已匹配本机同曲 · {m.title}</p>)}
-      {summary.conflicts.map(c=><p className="cross-platform-warning" key={c.id}>{c.title} · {c.reason}，已跳过</p>)}
-      {merge.conflicts.map((c,i)=><p className="cross-platform-warning" key={i}>{c}</p>)}
+      {summary.conflicts.map(c=><p className="cross-platform-warning" key={c.id}>{c.title} · {c.reason}，保留本机资料</p>)}
       <details open={!!preview.syncKey}>
         <summary>查看歌曲清单</summary>
         <ul className="cross-platform-preview-songs">{previewSongs.map(song => <li key={song.id}>
@@ -379,12 +442,6 @@ export default function DesktopCrossPlatformPanel({ ref, onCollect, onRestore, o
         <button className="cross-platform-primary" type="button" disabled={disabled || Boolean(recovery) || !newSongs.length} onClick={()=>addSongs()}>只添加新歌，保留本机记录</button>
         {preview.syncKey && <button type="button" disabled={disabled} onClick={()=>{if(window.confirm('跳过这份快照？仍可从历史备份查看。'))accept()}}>跳过本次</button>}
       </div>
-      {!preview.syncKey && preview.extras.scope!=='new-songs' && <details className="cross-platform-merge">
-        <summary>合并学习记录</summary>
-        <p>{mergeNote}。合并后保留 {merge.words} 个熟词、{merge.lists} 个歌单。</p>
-        <p>仅合并全文及顺序一致的歌曲。熟词与歌单保存在本机，可随下次同步传回安卓。</p>
-        <button type="button" disabled={disabled||!!recovery} onClick={()=>addSongs(true)}>添加新歌并合并记录</button>
-      </details>}
       {!preview.syncKey && preview.extras.scope !== 'new-songs' && <details key={preview.snapshotName} className="cross-platform-full-restore">
         <summary>整份覆盖恢复</summary>
         <p className="cross-platform-warning">此操作会替换本机导入歌曲、学习记录、个人资料和对话。程序会先保存本机恢复点。</p>

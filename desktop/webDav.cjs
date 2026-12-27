@@ -7,8 +7,21 @@ const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
 
 const LIMIT = 500 * 1024 * 1024, CHUNK = 256 * 1024;
-const NAME = /^(?:_uta-audio-[a-f0-9]{64}\.bin|UTA-[A-Za-z0-9_.-]+\.uta-backup)$/;
+const NAME = /^(?:_uta-(?:audio|catalog|cover|avatar)-[a-f0-9]{64}\.bin|UTA-[A-Za-z0-9_.-]+\.uta-backup|UTA4-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[aw][a-f0-9]{32}-[a-f0-9]{8}\.uta-backup)$/;
 const strongTag = tag => typeof tag === 'string' && /^"[\x21\x23-\x7e]{1,200}"$/.test(tag);
+function fileLimit(name) {
+  if (name.startsWith('UTA4-')) return 33*1024*1024;
+  if (name.startsWith('_uta-catalog-')) return 17*1024*1024;
+  if (name.startsWith('_uta-cover-')) return 375000;
+  if (name.startsWith('_uta-avatar-')) return 10*1024*1024;
+  return LIMIT;
+}
+function nutstore(value) {
+  let url;
+  try { url=new URL(value.url); } catch { return false; }
+  return url.origin === 'https://dav.jianguoyun.com' && !url.username && !url.password && !url.hash && !url.search
+    && (value.nutstorePrune === undefined || value.nutstorePrune === true);
+}
 async function fileDigest(file) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
@@ -17,9 +30,9 @@ async function fileDigest(file) {
 function schedule(value) {
   if (!['scheduled','manual','realtime'].includes(value.mode) && typeof value.auto !== 'boolean') return {};
   const mode = value.auto === false ? 'manual' : value.mode || 'scheduled';
-  return { mode, auto: mode !== 'manual', autoUpload: false, startup: value.startup === true,
+  return { mode, compact: value.compact === true, nutstorePrune: nutstore(value), auto: mode !== 'manual', autoUpload: false, startup: value.startup === true,
     autoPrune: value.autoPrune === true,
-    keepRecent: Number.isInteger(value.keepRecent) && value.keepRecent >= 1 && value.keepRecent <= 100 ? value.keepRecent : 5,
+    keepRecent: Number.isInteger(value.keepRecent) && value.keepRecent >= 1 && value.keepRecent <= 100 ? value.keepRecent : 10,
     syncSeconds: Number.isSafeInteger(value.syncSeconds) && value.syncSeconds >= 0 ? value.syncSeconds : 86400 };
 }
 function config(value) {
@@ -217,8 +230,8 @@ class DesktopWebDav {
   }
   async upload({ config: value, id, name }) {
     const session = this.session(id); await this.seal(session); filename(name);
-    if (session.readOnly || !session.size || session.size > LIMIT) throw new Error('上传文件大小无效。');
-    if (name.startsWith('_uta-audio-') && (await this.digest({ id })).sha256 !== name.slice(11, -4)) throw new Error('音频文件名与摘要不符。');
+    if (session.readOnly || !session.size || session.size > fileLimit(name)) throw new Error('上传文件大小无效。');
+    if (name.startsWith('_uta-') && (await this.digest({ id })).sha256 !== name.slice(-68, -4)) throw new Error('附件文件名与摘要不符。');
     let sent = 0;
     const meter = new Transform({ transform: (chunk, _encoding, callback) => {
       sent += chunk.length; this.progress({ id, phase: 'upload', done: sent, total: session.size }); callback(null, chunk);
@@ -232,15 +245,41 @@ class DesktopWebDav {
     } finally { stream.destroy(); meter.destroy(); }
   }
   async pruneSnapshot({config: value, name, receipt}) {
-    const owner=await this.owner();
-    const source=/^UTA-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-(w[a-f0-9]{32})-[0-9a-f]{8}\.uta-backup$/.exec(name)?.[1];
-    if(source!==owner || receipt?.verified!==true || receipt.pinned || receipt.quarantined || !strongTag(receipt.etag))
-      throw Error('未授权清理此快照。');
     const generation=this.generation;
-    const checked=await this.download({config:value,name,expected:{...receipt,name},ifMatch:receipt.etag});
-    await this.release(checked);
+    const owner=await this.owner();
+    const source=/^UTA4?-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-(w[a-f0-9]{32})-[0-9a-f]{8}\.uta-backup$/.exec(name)?.[1];
+    if(source!==owner || receipt?.verified!==true || receipt.pinned || receipt.quarantined)
+      throw Error('未授权清理此快照。');
+    await this.deleteVerified(value,name,receipt,generation,false);
+  }
+  async deleteSelectedSnapshot({config:value,name,source,confirmedName,receipt}) {
+    const generation=this.generation;
+    const match=/^UTA(4?)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-(?:([aw][a-f0-9]{32})-)?[a-f0-9]{8}\.uta-backup$/.exec(filename(name));
+    if(!match || (match[1]&&!match[2]) || (match[2]||'legacy')!==source ||
+      source===await this.owner() || name!==confirmedName || !receipt)throw Error('未确认此来源和文件名。');
+    const saved=await this.load();
+    if(saved.url!==config(value).url || saved.username!==value.username || nutstore(saved)!==nutstore(value))
+      throw Error('账号、目录或清理设置已变化。');
+    await this.deleteVerified(saved,name,receipt,generation,true);
+  }
+  async deleteVerified(value,name,receipt,generation,selected) {
+    const tag=receipt.etag, conditional=strongTag(tag);
+    if(!conditional){
+      if(!nutstore(value)||typeof tag!=='string'||!/^[A-Za-z0-9._:+-]{1,200}$/.test(tag))throw Error('不支持的版本标记。');
+      const saved=await this.load();
+      if(!nutstore(saved)||saved.url!==config(value).url||saved.username!==value.username)throw Error('坚果云清理授权已变化。');
+    }
+    const checked=await this.download({config:value,name,expected:{...receipt,name},ifMatch:conditional?tag:undefined});
+    try{
+      if(selected){
+        const header=await this.read({id:checked.id,offset:0});
+        if(name.startsWith('UTA4-') ? !(header[0]===31&&header[1]===139&&header[2]===8)
+          : Buffer.from(header).subarray(0,17).toString()!=='UTA-CLOUD-BACKUP\n')throw Error('快照标识错误。');
+      }
+    }finally{await this.release(checked);}
+    if(checked.etag!==tag)throw Error('云端版本变化，已停止清理。');
     if(this.generation!==generation)throw Error('操作已取消。');
-    const response=await this.response(value,name,'DELETE',{'If-Match':receipt.etag});
+    const response=await this.response(value,name,'DELETE',conditional?{'If-Match':tag}:{});
     this.status(response,[200,204]);
     response.resume();
   }
@@ -256,23 +295,23 @@ class DesktopWebDav {
         response.resume(); await this.release({id}); return {missing:true};
       }
       this.status(response, [200]);
-      const etag=response.headers.etag||'';
+      const etag=response.headersDistinct?.etag?.length>1?'':response.headers.etag||'';
       if(ifMatch && etag!==ifMatch){response.resume();throw Error('云端版本已变化，清理已停止。');}
       const hash = createHash('sha256');
       const meter = new Transform({ transform: (chunk, _encoding, callback) => {
         session.size += chunk.length;
-        if (session.size > (expected?.size || LIMIT)) return callback(new Error('下载超过声明大小或 500 MiB。'));
+        if (session.size > Math.min(expected?.size || LIMIT,fileLimit(name))) return callback(new Error('下载超过声明大小或 500 MiB。'));
         hash.update(chunk); this.progress({ id, phase: 'download', done: session.size, total: expected?.size || 0 }); callback(null, chunk);
       } });
       await pipeline(response, meter, createWriteStream(session.file));
       const sha256 = hash.digest('hex');
-      if (!session.size || expected && (session.size !== expected.size || sha256 !== expected.sha256)) throw new Error('云音频大小或 SHA256 校验失败，未写入歌曲。');
+      if (!session.size || expected && (session.size !== expected.size || sha256 !== expected.sha256)) throw new Error('云文件大小或 SHA256 校验失败，未写入歌曲。');
       return { id, size: session.size, sha256, etag };
     } catch (error) { await this.release({ id }); throw error; }
   }
   async invoke(action, payload) {
     if (action === 'cancel') return this.cancel();
-    const methods = ['owner','openRecovery','pruneSnapshot','load', 'save', 'clear', 'begin', 'append', 'digest', 'release', 'read', 'directory', 'stat', 'upload', 'download', 'recoveryStatus', 'restoreBegin', 'restoreFinish', 'loadRecoveryAi'];
+    const methods = ['owner','openRecovery','pruneSnapshot','deleteSelectedSnapshot','load', 'save', 'clear', 'begin', 'append', 'digest', 'release', 'read', 'directory', 'stat', 'upload', 'download', 'recoveryStatus', 'restoreBegin', 'restoreFinish', 'loadRecoveryAi'];
     if (!methods.includes(action)) throw new Error('不支持的互通操作。');
     if (this.busy) throw new Error('互通操作正在进行，请稍后。');
     this.busy = true;

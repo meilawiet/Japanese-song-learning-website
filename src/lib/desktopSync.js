@@ -1,4 +1,6 @@
 // Windows S1. Only opaque revisions, file metadata and result codes persist.
+import { identifySongs, localAudioHashes } from './desktopCloudIdentity.js'
+
 export const REVISION = 'uta-win-sync-revision'
 const slot = c => 'uta-win-sync:' + JSON.stringify([c.url.replace(/\/+$/, ''), c.username])
 export function nextSyncDelay(c,last,now,dirtyAt) {
@@ -44,7 +46,13 @@ const id=f=>JSON.stringify([f.name,f.modified||'',Math.max(0,f.size||0)])
 const time=f=>Date.parse(f.modified)||0
 const normalize=x=>String(x??'').normalize('NFKC').trim().toLowerCase()
 const identity=x=>JSON.stringify([normalize(x.title),normalize(x.artist)])
-export function diffSongs(local,remote) {
+export function diffSongs(local,remote,hashes) {
+  // Validated v3 and expanded v4 songs use the same identity rules as import previews.
+  if(remote.every(song=>Array.isArray(song.lines))){
+    const {added,conflicts}=identifySongs(local,remote,hashes)
+    return {added,similar:conflicts.map(song=>song.id)}
+  }
+  // Legacy summary-only inputs lack lyrics and audio evidence. Flag possible matches for review.
   const ids=new Set(local.map(x=>x.id)), names=new Set(local.map(identity))
   const added=remote.filter(x=>!ids.has(x.id))
   return {added,similar:added.filter(x=>names.has(identity(x))).map(x=>x.id)}
@@ -68,7 +76,7 @@ export async function synchronize(o) {
   const {config:c,storage:s=localStorage}=o
   const v=readSyncState(c,s)
   const revision=s.getItem(REVISION)
-  const list=async()=> (await o.list()).filter(f=>/^UTA-[A-Za-z0-9_.-]+\.uta-backup$/.test(f.name))
+  const list=async()=> (await o.list()).filter(f=>/^UTA4?-[A-Za-z0-9_.-]+\.uta-backup$/.test(f.name))
     .sort((a,b)=>time(b)-time(a)||b.name.localeCompare(a.name))
   function finish(result,extra={}) {
     const current=readSyncState(c,s)
@@ -97,12 +105,14 @@ export async function synchronize(o) {
     for(const f of files) {
       const key=id(f)
       if(seen.has(key)) continue
-      if(o.automatic && key===v.pending?.key && revision===v.pending.revision) return finish('云端待核对')
+      if(o.automatic && v.pending?.identityChecked===true && key===v.pending.key && revision===v.pending.revision) return finish('云端待核对')
       const inspection=await o.inspect(await o.download(f.name))
       if(!inspection.cloudCatalog) throw Error('不是跨端快照')
-      const diff=o.compare ? await o.compare(data.songs,inspection.manifest.songs) : diffSongs(data.songs,inspection.manifest.songs)
+      const remote=inspection.manifest.songs
+      const hashes=await localAudioHashes(data.songs,remote,o.digestAudio)
+      const diff=o.compare ? await o.compare(data.songs,remote,hashes) : diffSongs(data.songs,remote,hashes)
       if(diff.added.length || diff.similar.length) {
-        v.pending={key,revision,count:diff.added.length,similar:diff.similar.length}
+        v.pending={key,revision,identityChecked:true,count:diff.added.length,similar:diff.similar.length}
         return finish('云端待核对',{diff,inspection})
       }
       v.seen.push(key)
@@ -111,7 +121,8 @@ export async function synchronize(o) {
     if(o.reviewOnly) return finish('暂无新歌')
     if(!data.songs.length) return finish('空库未上传')
     const sum=await digest(data)
-    if(sum===v.digest) {
+    const previous=files.find(f=>f.name===v.uploaded)
+    if(sum===v.digest && previous && previous.name.startsWith(c.compact===true?'UTA4-':'UTA-')) {
       v.revision=revision
       return finish('内容无变化',{confirmed:true})
     }

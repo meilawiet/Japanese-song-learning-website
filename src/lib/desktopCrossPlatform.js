@@ -1,5 +1,6 @@
-import { ownerId, sourceId, snapshotName, strongTag, receipts, remember, pruneHistory } from './desktopHistory.js'
-import { REVISION, digest, saveReceiptCursor, historyLog } from './desktopSync.js'
+import { expandCompact, packCompact } from './cloudCompact.js'
+import { selectableSources, listingKey, nutstoreMode, historyBytes, ownerId, sourceId, snapshotName, strongTag, receipts, remember, pruneHistory } from './desktopHistory.js'
+import { readSyncState, REVISION, digest, saveReceiptCursor, historyLog } from './desktopSync.js'
 import { MERGE_KEYS, MERGE_KEY, collectionWrites, localCollections } from './desktopMerge.js'
 import { createLearningBackup, songsFromLearningBackup, BACKUP_STORAGE_KEYS } from './learningBackup.js'
 import { createCloudBackup, inspectCloudBackup } from './cloudBackup.js'
@@ -25,7 +26,7 @@ export function normalizedWebDav(value) {
   return { url: url.href.replace(/\/+$/, '') + '/', username: value.username, password: value.password }
 }
 
-export function webDavEntries(xml, base, singleName = null) {
+export function webDavEntries(xml, base, singleName = null, includeAssets = false) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml')
   if (doc.querySelector('parsererror') || doc.doctype || doc.documentElement.namespaceURI !== 'DAV:' || doc.documentElement.localName !== 'multistatus') throw new Error('WebDAV 目录格式无效。')
   const root = new URL(base), result = []
@@ -34,14 +35,19 @@ export function webDavEntries(xml, base, singleName = null) {
     let url, name
     try { url = new URL(href, root); name = decodeURIComponent(url.pathname.slice(root.pathname.length)) } catch { continue }
     if (url.origin !== root.origin || url.username || url.password || url.search || url.hash || !url.pathname.startsWith(root.pathname) || name.includes('/')) continue
-    if (singleName ? name !== singleName : !CLOUD_SNAPSHOT_NAME.test(name)) continue
+    if (singleName ? name !== singleName : !CLOUD_SNAPSHOT_NAME.test(name) && !(includeAssets && /^_uta-(catalog|cover|avatar|audio)-[a-f0-9]{64}\.bin$/.test(name))) continue
     const directStatus = [...item.children].find(child => child.localName === 'status')?.textContent || ''
     if (directStatus && !/HTTP\/\S+ 2\d\d\b/.test(directStatus)) continue
     const properties = [...item.getElementsByTagNameNS('DAV:', 'propstat')].filter(prop => /HTTP\/\S+ 200\b/.test(prop.getElementsByTagNameNS('DAV:', 'status')[0]?.textContent || ''))
-    const lengths = properties.flatMap(prop => [...prop.getElementsByTagNameNS('DAV:', 'getcontentlength')])
-    const raw = lengths[0]?.textContent?.trim(), size = raw && /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : -1
-    const tag=properties.flatMap(prop=>[...prop.getElementsByTagNameNS('DAV:', 'getetag')])[0]?.textContent?.trim() || ''
-    result.push({ name, size, etag:tag, modified: properties[0]?.getElementsByTagNameNS('DAV:', 'getlastmodified')[0]?.textContent || '' })
+    if(properties.some(prop=>prop.getElementsByTagNameNS('DAV:','collection').length))continue
+    const field=key=>{
+      const values=new Set(properties.flatMap(prop=>[...prop.getElementsByTagNameNS('DAV:',key)].map(n=>n.textContent.trim())))
+      if(values.size>1)throw Error('WebDAV 目录属性冲突，请刷新后重试。')
+      return [...values][0]||''
+    }
+    const raw=field('getcontentlength')
+    const size=/^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):-1
+    result.push({name,size,etag:field('getetag'),modified:field('getlastmodified')})
   }
   return result.sort((a,b)=>(Date.parse(b.modified)||0)-(Date.parse(a.modified)||0)||b.name.localeCompare(a.name))
 }
@@ -80,7 +86,11 @@ export async function listCrossPlatformSnapshots(settings, signal, create = true
   signal?.throwIfAborted()
   const { xml } = await bridge().webDav('directory', { config, create })
   signal?.throwIfAborted()
-  return webDavEntries(xml, config.url)
+  const entries=webDavEntries(xml,config.url,null,true)
+  const snapshots=entries.filter(f=>CLOUD_SNAPSHOT_NAME.test(f.name))
+  if(snapshots.some(f=>f.name.startsWith('UTA4-')&&!sourceId(f.name)))throw Error('精简快照文件名异常，请检查云端目录。')
+  if(new Set(snapshots.map(f=>f.name)).size!==snapshots.length)throw Error('云端快照名称重复，已暂停操作。')
+  return Object.assign(snapshots,{usage:historyBytes(entries)})
 }
 
 async function readStaged({id,size,sha256,etag},signal,report=()=>{}) {
@@ -97,6 +107,17 @@ async function readStaged({id,size,sha256,etag},signal,report=()=>{}) {
     return Object.assign(file,{sha256,etag})
   } finally {await bridge().webDav('release',{id})}
 }
+async function expandIfNeeded(config,name,file,signal,report){
+  if(!name.startsWith('UTA4-'))return file
+  let blob
+  try{
+    blob=await expandCompact(file,(asset,expected)=>downloadCloudFile(config,asset,{signal,report,expected}))
+  }catch(error){
+    signal?.throwIfAborted()
+    throw Error('无法读取 v4 精简快照，请检查目录和附件是否完整。'+error.message)
+  }
+  return Object.assign(blob,{webDavOrigin:config.url,sha256:file.sha256,etag:file.etag})
+}
 async function verifySnapshot(config,name,receipt,{signal,allowMissing,ifMatch}={}){
   signal?.throwIfAborted()
   const transfer=await bridge().webDav('download',{config,name,allowMissing,ifMatch})
@@ -105,9 +126,10 @@ async function verifySnapshot(config,name,receipt,{signal,allowMissing,ifMatch}=
     await bridge().webDav('release',transfer)
     throw Object.assign(Error('快照回读校验不符，已保留云端文件。'),{mismatch:true})
   }
-  const file=await readStaged(transfer,signal)
+  const file=await expandIfNeeded(config,name,await readStaged(transfer,signal),signal)
   if(!(await inspectCloudBackup(file)).cloudCatalog)throw Error('快照回读格式错误。')
-  return strongTag(file.etag)?file.etag:''
+  if(receipt.verified&&file.etag!==receipt.etag)throw Error('快照版本已变化。')
+  return file.etag||''
 }
 function confirmReceipt(config,name,r,etag){
   saveReceiptCursor(config,name,r)
@@ -134,22 +156,65 @@ export async function resumeReceipts(settings,signal){
 }
 export async function cleanDesktopHistory(settings,{signal,expected,requiredLatest,active=()=>true}={}){
   const config=normalizedWebDav(settings)
-  return pruneHistory({config:{...config,keepRecent:settings.keepRecent},storage:localStorage,
+  return pruneHistory({config:settings,storage:localStorage,confirmRemoval:true,
     list:()=>listCrossPlatformSnapshots(config,signal,false),
-    active:()=>active()&&!signal?.aborted,expected,requiredLatest,
-    verify:(file,receipt)=>verifySnapshot(config,file.name,receipt,{signal,ifMatch:file.etag}),
-    remove:(file,owner,receipt)=>bridge().webDav('pruneSnapshot',{config,name:file.name,receipt})
+    active:()=>active()&&!signal?.aborted&&!readSyncState(config).pending,expected,requiredLatest,
+    verify:(file,receipt)=>verifySnapshot(config,file.name,receipt,{signal,ifMatch:strongTag(receipt.etag)?receipt.etag:undefined}),
+    remove:async(file,owner,receipt)=>{
+      const saved=await bridge().webDav('load')
+      if(saved.url!==config.url||saved.username!==config.username||saved.keepRecent!==settings.keepRecent||
+        nutstoreMode(saved)!==nutstoreMode(settings)||(!expected&&!saved.autoPrune)||!active()||readSyncState(config).pending)
+        throw Error('配置已变化或云端待核对。')
+      signal?.throwIfAborted()
+      await bridge().webDav('pruneSnapshot',{config:saved,name:file.name,receipt})
+    }
   })
 }
 
+export function otherSources(files,config){
+  const pending=readSyncState(config).pending
+  try{return selectableSources(files,config,localStorage,pending&&JSON.parse(pending.key)[0])}
+  catch{return new Map()}
+}
+
+export async function deleteSelectedSnapshots(config,files,source,selected,signal){
+  const list=()=>listCrossPlatformSnapshots(config,signal,false)
+  let remaining=files, count=0
+  try{
+    const targets=remaining.filter(f=>selected.includes(f.name))
+    if(!targets.length||targets.length!==selected.length)throw Error('请选择单个来源的快照。')
+    for(const target of targets){
+      const current=await list()
+      const allowed=otherSources(current,config).get(source)
+      if(listingKey(current)!==listingKey(remaining)||!allowed?.some(f=>f.name===target.name))
+        throw Error('云端目录或待核对状态已变化。')
+      const {name,etag,size}=target
+      const transfer=await bridge().webDav('download',{config,name,ifMatch:strongTag(etag)?etag:undefined})
+      const file=await readStaged(transfer,signal)
+      if(file.etag!==etag||file.size!==size)throw Error('文件版本或大小已变化。')
+      const expanded=await expandIfNeeded(config,name,file,signal)
+      if(!(await inspectCloudBackup(expanded)).cloudCatalog)throw Error('无法确认跨端快照。')
+      if(!otherSources(current,config).get(source)?.some(f=>f.name===name))throw Error('目标已失效。')
+      signal.throwIfAborted()
+      await bridge().webDav('deleteSelectedSnapshot',{config,name,source,confirmedName:name,
+        receipt:{size,etag,sha256:file.sha256}})
+      remaining=remaining.filter(f=>f.name!==name)
+      if(listingKey(await list())!==listingKey(remaining))throw Error('删除结果未确认或目录已变化。')
+      count++
+    }
+    return count
+  }catch(error){throw Error('已确认删除 '+count+' 份，操作停止。'+error.message)}
+}
+
 export async function uploadCrossPlatformSnapshot(settings,data,{signal,report=()=>{},checkpoint,active=()=>true}={}) {
+  const compact=settings.compact===true
   const manual=!checkpoint,partial=data.extras.scope==='new-songs',includeKey=!!data.extras.ai?.api_key
   const revision=manual?localStorage.getItem(REVISION):checkpoint.revision
   const fingerprint=manual?await digest({...data,state:{...data.state,progress:sharedProgress(data.state.progress)},
     songs:data.songs.map(({desktopCloudUploadPending,desktopCloudImportId,...song})=>song)}):checkpoint.fingerprint
   if(manual){
     const recovered=await resumeReceipts(settings,signal)
-    const prior=recovered.find(r=>r.fingerprint===fingerprint && r.includeKey===includeKey && r.partial===partial)
+    const prior=recovered.find(r=>r.name.startsWith(compact?'UTA4-':'UTA-') && r.fingerprint===fingerprint && r.includeKey===includeKey && r.partial===partial)
     if(prior)return {resumed:true,name:prior.name,uploaded:0,reused:0,uploadedBytes:0,songs:data.songs.length}
   }
   const config = normalizedWebDav(settings), descriptors = []
@@ -157,7 +222,7 @@ export async function uploadCrossPlatformSnapshot(settings,data,{signal,report=(
   signal?.throwIfAborted()
   const { xml } = await bridge().webDav('directory', { config, create: true })
   signal?.throwIfAborted()
-  webDavEntries(xml, config.url)
+  const directory=webDavEntries(xml,config.url,null,true)
   for (const [index, record] of data.songs.entries()) {
     signal?.throwIfAborted()
     report({ phase: `处理音频 ${index + 1}/${data.songs.length}`, title: record.title })
@@ -186,11 +251,32 @@ export async function uploadCrossPlatformSnapshot(settings,data,{signal,report=(
   signal?.throwIfAborted()
   const catalog = { version: 2, songs: descriptors }
   songsFromCloudCatalog(catalog, config.url)
-  const core = createLearningBackup([], { ...data.state, progress: sharedProgress(data.state.progress) })
-  const snapshot = createCloudBackup(core, { ...data.extras, catalog, version: 3 }, data.avatar)
+  const state={...data.state,progress:sharedProgress(data.state.progress)}
+  const core=createLearningBackup([],state)
+  let snapshot = createCloudBackup(core, { ...data.extras, catalog, version: 3 }, data.avatar)
   const inspection = await inspectCloudBackup(snapshot)
   if (!inspection.cloudCatalog) throw new Error('快照协议校验失败。')
-  const name=snapshotName(localStorage)
+  let assetBytes=0
+  if(compact){
+    const packed=await packCompact({...data,state},descriptors)
+    snapshot=packed.file
+    for(const [name,blob] of packed.assets){
+      signal?.throwIfAborted()
+      const found=directory.filter(f=>f.name===name)
+      if(found.length){
+        if(found.length!==1||found[0].size!==blob.size)throw Error('云端精简附件大小异常或重名，已停止上传。')
+        continue
+      }
+      const id=await stage(blob,signal,report)
+      try{
+        signal?.throwIfAborted()
+        if(!active())throw Error('同步已暂停。')
+        await bridge().webDav('upload',{config,id,name})
+        assetBytes+=blob.size
+      }finally{await bridge().webDav('release',{id})}
+    }
+  }
+  const name=snapshotName(localStorage,compact)
   const id=await stage(snapshot,signal,report)
   try {
     const {sha256,size}=await bridge().webDav('digest',{id})
@@ -204,7 +290,7 @@ export async function uploadCrossPlatformSnapshot(settings,data,{signal,report=(
     const etag=await verifySnapshot(config,name,r,{signal})
     confirmReceipt(config,name,r,etag)
   } finally {await bridge().webDav('release',{id})}
-  return { name, uploaded, reused, uploadedBytes, songs: descriptors.length }
+  return { name, uploaded, reused, uploadedBytes, totalBytes:uploadedBytes+assetBytes+snapshot.size, songs: descriptors.length }
 }
 
 export async function downloadCloudFile(settings, name, { signal, expected, report = () => {} } = {}) {
@@ -214,11 +300,11 @@ export async function downloadCloudFile(settings, name, { signal, expected, repo
   const file=await readStaged(transfer,signal,report)
   const blob=expected?.type ? file.slice(0,file.size,expected.type) : file
   blob.webDavOrigin=config.url
-  return blob
+  return expandIfNeeded(config,name,blob,signal,report)
 }
 export async function previewCrossPlatformSnapshot(config, name, options) {
   const file = await downloadCloudFile(config, name, options), inspection = await inspectCloudBackup(file)
-  if (!inspection.cloudCatalog) throw new Error('此文件不是跨端快照 v3，请先升级另一端后重新上传。')
+  if (!inspection.cloudCatalog) throw new Error('此文件不是受支持的跨端快照，请先升级另一端后重新上传。')
   return { ...inspection, snapshotName: name, origin: normalizedWebDav(config).url }
 }
 
@@ -234,6 +320,11 @@ export async function downloadPendingAudio(settings, songId, options = {}) {
   return updated
 }
 
+const statsKey='uta-desktop-cloud-study-stats-v1'
+export function savedStudyStats(){
+  const raw=localStorage.getItem(statsKey)
+  return raw===null?{}:{studyStats:JSON.parse(raw)}
+}
 const recoveryKeys=[...MERGE_KEYS,...Object.values(BACKUP_STORAGE_KEYS),'uta-local-profile-v1',
   'uta-recent-learn-v1','uta-recent-sing-v1','uta-pending-ai-imports-v1','uta-cross-restore-pending-v1']
 
@@ -246,19 +337,20 @@ export async function recoverDesktopRestore(){
   const backup=await inspectCloudBackup(await readStaged(transfer))
   const {extras,avatar}=backup
   const meta=transfer.recoveryState
+  const keys=Object.hasOwn(meta?.before||{},statsKey)?[...recoveryKeys,statsKey]:recoveryKeys
   if(backup.cloudCatalog || meta?.version!==1 || !meta.before ||
-    !recoveryKeys.every(k=>meta.before[k]===null||typeof meta.before[k]==='string'))throw Error('恢复点格式错误。')
+    !keys.every(k=>meta.before[k]===null||typeof meta.before[k]==='string'))throw Error('恢复点格式错误。')
   const previousAi=await bridge().webDav('loadRecoveryAi')
   if(!previousAi)throw Error('缺少加密恢复记录。')
   const songs=songsFromLearningBackup(backup).map(song=>({
     ...song,...(meta.pending?.includes(song.id)?{desktopCloudUploadPending:true}:{})
   }))
-  for(const k of recoveryKeys)if(localStorage.getItem(k)!==meta.before[k])localStorage.removeItem(k)
+  for(const k of keys)if(localStorage.getItem(k)!==meta.before[k])localStorage.removeItem(k)
   await replaceLocalSongs(songs)
   await saveLocalProfile({...extras.profile,avatarStored:!!avatar},avatar)
   await replaceLyricChats(extras.chats)
   if(meta.applyAi)await saveAiSettings(previousAi)
-  for(const k of recoveryKeys){
+  for(const k of keys){
     if(meta.before[k]===null)localStorage.removeItem(k)
     else localStorage.setItem(k,meta.before[k])
   }
@@ -274,7 +366,7 @@ export async function restoreCrossPlatformSnapshot(inspection, localState, { aiP
   signal?.throwIfAborted()
   if (await bridge().webDav('recoveryStatus')) throw new Error('上次恢复尚未完成，请先在数据管理中恢复原恢复点。')
   const previousSongs = await loadLocalSongs(), previous = await collectCloudExtras(true)
-  const keys = recoveryKeys
+  const keys = [...recoveryKeys,statsKey]
   const storage = Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]))
   const records = await reuseCloudAudio(inspection.catalogSongs, previousSongs, digestAudio, signal)
   const progress = preserveDesktopPreferences(inspection.manifest.progress, localState.progress)
@@ -333,6 +425,7 @@ export async function restoreCrossPlatformSnapshot(inspection, localState, { aiP
       const old=JSON.parse(localStorage.getItem(MERGE_KEY)||'null')
       if(old)localStorage.setItem(MERGE_KEY,JSON.stringify({...old,lines:[]}))
     }
+    if(inspection.extras.studyStats)localStorage.setItem(statsKey,JSON.stringify(inspection.extras.studyStats))
     await applyExtras(inspection.extras, inspection.avatar, aiPolicy === 'snapshot')
     localStorage.removeItem('uta-pending-ai-imports-v1')
     localStorage.removeItem('uta-cross-restore-pending-v1')

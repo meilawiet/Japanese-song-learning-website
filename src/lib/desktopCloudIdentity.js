@@ -1,5 +1,5 @@
 // Adapted for Windows from UTA Android 2.2.0 (c9979b0), per UTA-Shared/tasks/S2.md.
-// 先按原编号匹配，再比原始音频摘要。只在候选大小相同时调用原生摘要，避免读完整个曲库。
+// 先按原编号匹配，再比原始音频摘要。只为大小匹配或同编号有音频的候选计算本机摘要，避免读完整个曲库。
 const normalize = value => String(value || '').normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase()
 const nameOf = song => JSON.stringify([normalize(song.title), normalize(song.artist)])
 const digestOf = song => song.cloudAudio?.sha256 || song.audio?.sha256
@@ -8,9 +8,10 @@ const lyrics = song => JSON.stringify((song.lines || []).map(line=>line.text.tri
 export async function localAudioHashes(local, incoming, digest) {
   const hashes = new Map()
   if (!digest) return hashes
-  const sizes = new Set(incoming.map(song=>song.cloudAudio?.size).filter(Boolean))
+  const sizes = new Set(incoming.map(song=>song.cloudAudio?.size ?? song.audio?.size).filter(Boolean))
+  const audioIds = new Set(incoming.filter(digestOf).map(song=>song.id))
   for (const song of local) {
-    if (song.audioBlob && (sizes.has(song.audioBlob.size) || incoming.some(x=>x.id===song.id && digestOf(x)))) hashes.set(song.id,await digest(song.audioBlob))
+    if (song.audioBlob && (sizes.has(song.audioBlob.size) || audioIds.has(song.id))) hashes.set(song.id,await digest(song.audioBlob))
   }
   return hashes
 }

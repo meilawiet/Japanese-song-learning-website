@@ -4,6 +4,8 @@ import path from 'node:path'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { _electron as electron } from 'playwright'
+import { packCompact } from '../src/lib/cloudCompact.js'
+import { DESKTOP_THEMES } from '../src/lib/desktopThemes.js'
 import { createLearningBackup } from '../src/lib/learningBackup.js'
 import { createCloudBackup, inspectCloudBackup } from '../src/lib/cloudBackup.js'
 
@@ -19,6 +21,7 @@ function setFile(name,data){
   fakeDates.set(name,++seq)
   files.set(name,data)
 }
+let selectedName=null
 let release,gateStarted=false
 const gate=new Promise(resolve=>release=resolve)
 const requests = [], failures = []
@@ -44,7 +47,7 @@ const mock = createServer(async (request, response) => {
     if(dropPut && name.endsWith('.uta-backup')){dropPut=false; response.destroy();return}
     response.writeHead(201); response.end()
   } else if(request.method==='DELETE'){
-    assert.match(name,/^UTA-.*-w[a-f0-9]{32}-[a-f0-9]{8}\.uta-backup$/)
+    if(selectedName!==name)assert.match(name,/^UTA4?-.*-w[a-f0-9]{32}-[a-f0-9]{8}\.uta-backup$/)
     assert.equal(request.headers['if-match'],stamp(name))
     if(race){race=false; response.writeHead(412);response.end();return}
     files.delete(name);response.writeHead(204);response.end()
@@ -150,7 +153,7 @@ async function profile(n) {
 }
 try {
   // Only launch this suite with a dedicated test data directory.
-  assert.equal(path.basename(home),'win-s1-qa')
+  assert.match(path.basename(home),/^(win-s1-qa|qa-sync4-[a-z0-9-]+)$/)
   const fixtureSettings=path.join(home,'uta-data','webdav-settings.json')
   await fs.rename(fixtureSettings,fixtureSettings+'.previous-'+Date.now()).catch(e=>{if(e.code!=='ENOENT')throw e})
   await launch()
@@ -158,6 +161,13 @@ try {
   await page.evaluate(async()=>{await window.utaDesktop.webDav('clear');localStorage.clear()})
   await seed()
   await openPanel()
+  await page.getByLabel('设置分类').getByRole('button',{name:'帮助',exact:true}).click()
+  const help=await page.locator('.desktop-help-settings').innerText()
+  assert.doesNotMatch(help,/合并学习记录|需要合并已有歌曲/)
+  assert.match(help,/只添加新歌.*保留本机已有歌曲和学习记录/)
+  assert.match(help,/历史备份.*下载并预览.*整份覆盖恢复.*单独确认/)
+  await openPanel()
+  console.log('PASS help and sync instructions')
   await page.locator('[name=cross-webdav-url]').fill(config.url)
   await page.locator('[name=cross-webdav-username]').fill(config.username)
   await page.locator('[name=cross-webdav-password]').fill(config.password)
@@ -205,6 +215,8 @@ try {
   files.set('UTA-phone.uta-backup',Buffer.from(await remote.arrayBuffer()))
   await click('查看变更')
   await page.locator('.cross-platform-preview').waitFor()
+  assert.equal(await page.locator('.cross-platform-full-restore').count(),0)
+  assert.equal(await page.getByText('合并学习记录',{exact:true}).count(),0)
   await click('关闭跨端快照预览')
   await click('立即同步')
   await page.locator('.cross-platform-preview').waitFor()
@@ -229,10 +241,24 @@ try {
   await page.waitForSelector('.desktop-shell')
   await sleep(1200)
   assert.equal(requests.length,count)
+  // Simulate an older checkpoint without identityChecked. Respect startup opt-out.
+  await page.evaluate(async c=>{
+    const slot=Object.keys(localStorage).find(k=>k.startsWith('uta-win-sync:'))
+    const prior=JSON.parse(localStorage.getItem(slot))
+    prior.pending={key:JSON.stringify(['UTA-missing.uta-backup','',0]),revision:prior.revision,count:1,similar:0}
+    prior.last=Date.now()
+    localStorage.setItem(slot,JSON.stringify(prior))
+    await window.utaDesktop.webDav('save',{...c,mode:'scheduled',auto:true,startup:false,syncSeconds:86400})
+  },config)
+  await page.reload()
+  await page.waitForSelector('.desktop-shell')
+  await sleep(1100)
+  assert.equal(requests.length,count)
   await page.evaluate(async c=>{await window.utaDesktop.webDav('save',{...c,mode:'scheduled',auto:true,startup:true,syncSeconds:86400})},config)
   await page.reload()
   await waitFor(()=>snapshots().length===5)
-  console.log('PASS paused / startup')
+  await page.waitForFunction(()=>!JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('uta-win-sync:')))).pending)
+  console.log('PASS paused / startup opt-out / old pending recheck')
   assert.equal(result.extras.syncV2.version,1)
   await page.evaluate(async c=>{
     window.confirm=()=>true
@@ -247,46 +273,57 @@ try {
   const incoming=createCloudBackup(createLearningBackup([],state),{version:3,profile:{nickname:'Test'},chats:[],catalog:{version:2,songs:[alias]},syncV2})
   files.set('UTA-alias.uta-backup',Buffer.from(await incoming.arrayBuffer()))
   await click('刷新列表')
-  async function openMerge(){
-    await page.locator('.cross-platform-snapshots li').filter({hasText:'UTA-alias'}).getByRole('button').click()
-    await page.getByText('合并学习记录',{exact:true}).click()
-  }
-  await openMerge()
-  const mergeButton=()=>click('添加新歌并合并记录')
+  await page.locator('.cross-platform-snapshots li').filter({hasText:'UTA-alias'}).getByRole('button').click()
+  await page.locator('.cross-platform-preview').waitFor()
+  assert.equal(await page.getByText('合并学习记录',{exact:true}).count(),0)
+  assert.ok(await page.getByRole('button',{name:'只添加新歌，保留本机记录'}).isDisabled())
   const learned=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('uta-pronunciation-progress-v2')).learnedBySong['local-first'].sort())
   assert.deepEqual(await learned(),[40])
-  await page.evaluate(()=>{
-    const set=Storage.prototype.setItem
-    Storage.prototype.setItem=function(k,v){
-      if(k==='uta-song-playlists-v1'){Storage.prototype.setItem=set;throw new DOMException('test','QuotaExceededError')}
-      return set.call(this,k,v)
-    }
-  })
-  await mergeButton()
-  await page.getByText(/已恢复原有歌曲/).first().waitFor()
-  assert.deepEqual(await learned(),[40])
   assert.equal(await page.evaluate(()=>localStorage.getItem('uta-mastered-words-v1')),null)
-  console.log('PASS quota rollback')
-  await click('关闭跨端快照预览')
-  await openMerge()
-  await mergeButton()
-  await page.getByText(/学习记录已合并/).first().waitFor()
-  assert.deepEqual(await learned(),[10,40])
-  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('uta-song-playlists-v1'))[0].songIds),['local-first'])
   assert.equal((await stored()).length,4)
-  await click('立即同步')
-  await waitFor(()=>snapshots().length===7)
-  const out=files.get(snapshots().at(-1))
-  const merged=await inspectCloudBackup(new Blob([out]))
-  assert.equal(merged.extras.syncV2.words.length,1)
-  assert.equal(merged.extras.syncV2.lists[0].members[0].id,'local-first')
-  await fs.writeFile('work/windows-s2-regression.uta-backup',out)
-  await page.reload()
-  await page.waitForSelector('.desktop-shell')
-  assert.deepEqual(await learned(),[10,40])
-  assert.deepEqual(failures,[])
-  console.log('PASS S2 UI alias / merge / upload / reload')
-  await openPanel()
+  await click('关闭跨端快照预览')
+  console.log('PASS S2 alias / preview only / local learning unchanged')
+  const inspectChanges=async()=>{
+    await click('查看变更')
+    await page.waitForFunction(()=>document.querySelector('.cross-platform-config')?.disabled===false)
+  }
+  const pending=()=>page.evaluate(()=>JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k=>k.startsWith('uta-win-sync:')))).pending)
+  const song={...original,id:'local-lyrics-alias',audio:null,lyricsOnly:true,artist:'ｕＴＡ'}
+  const blank={...state,progress:{...state.progress,learnedBySong:{}}}
+  const compactName='UTA4-2026-12-25T00-00-00-000Z-a'+'f'.repeat(32)+'-1234abcd.uta-backup'
+  async function phone(songs){
+    const packed=await packCompact({state:blank,extras:{profile:{nickname:'Test'},chats:[]}},songs)
+    for(const [name,blob] of packed.assets)setFile(name,Buffer.from(await blob.arrayBuffer()))
+    setFile(compactName,Buffer.from(await packed.file.arrayBuffer()))
+  }
+  const puts=()=>requests.filter(r=>r.method==='PUT').length
+  const previousPuts=puts()
+  await phone([song])
+  await inspectChanges()
+  assert.equal(await pending(),undefined)
+  assert.equal(await page.locator('.cross-platform-preview').count(),0)
+  await phone([{...song,lines:song.lines.toReversed()}])
+  await inspectChanges()
+  await page.locator('.cross-platform-preview').waitFor()
+  assert.equal((await pending()).similar,1)
+  assert.ok(await page.getByRole('button',{name:'只添加新歌，保留本机记录'}).isDisabled())
+  await click('关闭跨端快照预览')
+  assert.equal((await pending()).identityChecked,true)
+  await phone([song,{...sample,id:'local-phone-new',title:'Mixed New'}])
+  await inspectChanges()
+  await page.locator('.cross-platform-preview').waitFor()
+  assert.equal((await pending()).count,1)
+  assert.equal((await pending()).similar,0)
+  await click('只添加新歌，保留本机记录')
+  await waitFor(async()=> (await stored()).length===5)
+  await inspectChanges()
+  assert.equal(await pending(),undefined)
+  assert.deepEqual(await learned(),[40])
+  assert.equal(puts(),previousPuts)
+  assert.ok(!(await stored()).some(s=>s.id===song.id))
+  console.log('PASS v3 audio alias / v4 lyrics alias / conflict cancel / one new song / repeat')
+  files.delete(compactName)
+
   const before=snapshots().length
   await page.evaluate(()=>window.confirm=()=>false)
   await click('单独上传')
@@ -378,7 +415,7 @@ async function historyChecks(){
   const out=files.get(sample)
   assert.equal((await receipt(sample)).verified,true)
   assert.ok(!out.includes('synthetic-old-key'))
-  await fs.writeFile('work/windows-s3-synthetic.uta-backup',out)
+  await fs.writeFile(path.join(home,'windows-s3-synthetic.uta-backup'),out)
   const other=sample.replace(/-w[a-f0-9]{32}-/,'-a'+'a'.repeat(32)+'-')
   setFile(other,out)
   const legacy='UTA-old.uta-backup'
@@ -414,6 +451,95 @@ async function historyChecks(){
   assert.equal(snapshots().length,cleanCount)
   assert.ok(retained())
   console.log('PASS 412 stop / manual & automatic cleanup / legacy, other devices retained')
+  await page.locator('.sync-retention input[type=checkbox]').uncheck()
+  await page.getByLabel('上传精简快照 v4').check()
+  await click('保存配置')
+  await idle()
+  await sync()
+  const compact=snapshots().at(-1)
+  assert.match(compact,/^UTA4-/)
+  assert.equal((await receipt(compact)).verified,true)
+  const assets=()=>requests.filter(r=>r.method==='PUT'&&r.url.includes('_uta-')).length
+  const uploaded=assets()
+  await profile(11)
+  await sync()
+  assert.notEqual(snapshots().at(-1),compact)
+  assert.equal(assets(),uploaded)
+  await click('刷新列表')
+  await idle()
+  const attachment=[...files.keys()].filter(k=>k.startsWith('_uta-catalog-')).at(-1)
+  const savedCatalog=files.get(attachment)
+  files.set(attachment,Buffer.alloc(savedCatalog.length))
+  await row(compact).getByText('下载并预览').click()
+  await failed()
+  await idle()
+  assert.equal(await page.locator('.cross-platform-preview').count(),0)
+  files.set(attachment,savedCatalog)
+  await row(compact).getByText('下载并预览').click()
+  await page.locator('.cross-platform-full-restore summary').waitFor()
+  const originalCompact=files.get(compact)
+  files.set(compact,files.get(snapshots().at(-1)))
+  const beforeRestore=await stored()
+  await page.locator('.cross-platform-full-restore summary').click()
+  await click('确认恢复此快照')
+  await failed()
+  await idle()
+  assert.deepEqual(await stored(),beforeRestore)
+  assert.equal(await page.locator('.cross-platform-preview').count(),0)
+  files.set(compact,originalCompact)
+  console.log('PASS same-length catalog corruption / changed remote after preview')
+  await page.getByLabel('上传精简快照 v4').uncheck()
+  await click('保存配置')
+  await idle()
+  await sync()
+  assert.match(snapshots().at(-1),/^UTA-/)
+  console.log('PASS v4 upload / readback / reuse / preview / v3 switch')
+  await click('刷新列表')
+  await idle()
+  const pick=page.locator('.sync-other')
+  await pick.locator('summary').click()
+  await pick.locator('select').selectOption('a'+'a'.repeat(32))
+  const check=pick.locator('input[type=checkbox]')
+  assert.equal(await check.count(),1)
+  assert.equal(await check.isChecked(),false)
+  await check.check()
+  await pick.locator('select').selectOption('')
+  await pick.locator('select').selectOption('a'+'a'.repeat(32))
+  assert.equal(await check.isChecked(),false)
+  await check.check()
+  await page.evaluate(()=>{let i=0;window.confirm=()=>++i===1})
+  await pick.getByRole('button').click()
+  assert.ok(files.has(other))
+  await page.evaluate(()=>window.confirm=()=>true)
+  await check.check()
+  selectedName=other
+  const deletes=requests.filter(r=>r.method==='DELETE').length
+  await pick.getByRole('button').click()
+  await idle()
+  assert.equal(requests.filter(r=>r.method==='DELETE').length,deletes+1)
+  selectedName=null
+  assert.ok(!files.has(other)&&files.has(legacy)&&files.has(sample))
+  console.log('PASS separate device selection / switch clears / cancel / exact deletion')
+
+  await client.evaluate(({BrowserWindow})=>{
+    const w=BrowserWindow.getAllWindows()[0]
+    w.unmaximize();w.setSize(980,730);w.webContents.setZoomFactor(1.25)
+  })
+  for(const theme of DESKTOP_THEMES){
+    await page.evaluate(({id,colors})=>{
+      document.documentElement.dataset.utaTheme=id
+      for(const [key,value] of Object.entries(colors))document.documentElement.style.setProperty('--desktop-'+key,value)
+    },theme)
+    const box=page.getByLabel('上传精简快照 v4')
+    await box.focus()
+    await page.keyboard.press('Space')
+    assert.equal(await box.isChecked(),true)
+    await page.keyboard.press('Space')
+    assert.equal(await box.isChecked(),false)
+    assert.ok(await page.locator('.cross-platform-config').evaluate(e=>e.scrollWidth<=e.clientWidth+2))
+  }
+  await client.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1))
+  console.log('PASS themes / narrow window / zoom / keyboard')
   const original=await stored()
   const hash=()=>page.evaluate(async()=>{
     const db=await new Promise(resolve=>{const x=indexedDB.open('uta-local-song-library');x.onsuccess=()=>resolve(x.result)})
@@ -422,10 +548,12 @@ async function historyChecks(){
     return [...new Uint8Array(await crypto.subtle.digest('SHA-256',await song.audioBlob.arrayBuffer()))]
   })
   const audio=await hash()
-  const restoreName='UTA-restore.uta-backup'
-  const core=createLearningBackup([],{progress:{learnedBySong:{},reviewItems:[],favoriteSongIds:[],corrections:{},meaningOverrides:{}},annotations:{},aiReviews:{},sentenceExplanations:{},artworkOverrides:{}})
-  const empty=createCloudBackup(core,{version:3,catalog:{version:2,songs:[]},profile:{nickname:'Empty'},chats:[],ai:{base_url:'',model:''}})
-  setFile(restoreName,Buffer.from(await empty.arrayBuffer()))
+  const restoreName='UTA4-2026-12-24T12-00-00-123Z-a'+'b'.repeat(32)+'-12345678.uta-backup'
+  const empty=await packCompact({state:{progress:{learnedBySong:{},reviewItems:[],favoriteSongIds:[],corrections:{},meaningOverrides:{}},
+    annotations:{},aiReviews:{},sentenceExplanations:{},artworkOverrides:{}},
+    extras:{profile:{nickname:'Empty'},chats:[],ai:{base_url:'',model:''},studyStats:{version:1,totalMs:123,days:[]}}},[])
+  setFile(restoreName,Buffer.from(await empty.file.arrayBuffer()))
+  for(const [name,blob] of empty.assets)setFile(name,Buffer.from(await blob.arrayBuffer()))
   await click('刷新列表')
   await idle()
   await row(restoreName).getByText('下载并预览').click()
@@ -454,6 +582,7 @@ async function historyChecks(){
   await click('确认恢复此快照')
   await waitFor(()=>client.evaluate(()=>!!globalThis.restorePaused))
   assert.equal((await stored()).length,0)
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('uta-desktop-cloud-study-stats-v1')).totalMs),123)
   const point=JSON.parse(await fs.readFile(path.join(home,'uta-data','cross-platform-restore.json'),'utf8'))
   assert.ok(point.encryptedAi)
   assert.ok(!JSON.stringify(point).includes('synthetic-old-key'))
@@ -463,8 +592,20 @@ async function historyChecks(){
   await launch()
   await waitFor(async()=> (await stored()).length===original.length)
   assert.deepEqual(await hash(),audio)
+  assert.equal(await page.evaluate(()=>localStorage.getItem('uta-desktop-cloud-study-stats-v1')),null)
   assert.equal(await page.evaluate(()=>window.utaDesktop.loadCredential()),'synthetic-old-key')
   assert.equal(await page.evaluate(()=>window.utaDesktop.webDav('recoveryStatus')),null)
   assert.deepEqual(failures,[])
   console.log('PASS interrupted full restore / relaunch / audio SHA-256 / DPAPI')
+  await openPanel()
+  await page.evaluate(()=>window.confirm=()=>true)
+  await click('刷新列表')
+  await idle()
+  await row(restoreName).getByText('下载并预览').click()
+  await page.locator('.cross-platform-full-restore summary').click()
+  await click('确认恢复此快照')
+  await waitFor(async()=> (await stored()).length===0)
+  await waitFor(async()=>await page.evaluate(()=>!!localStorage.getItem('uta-desktop-cloud-study-stats-v1')))
+  await waitFor(async()=>await page.evaluate(async()=>!(await window.utaDesktop.webDav('recoveryStatus'))))
+  console.log('PASS v4 full restore and study statistics')
 }

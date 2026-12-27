@@ -25,7 +25,7 @@ const safeStorage = {
 
 await fs.mkdir(testRoot, { recursive: true })
 let number = 0
-async function fixture(handler = (_request, response) => { response.writeHead(207); response.end('<d:multistatus xmlns:d="DAV:"/>') }) {
+async function fixture(handler = (_request, response) => { response.writeHead(207); response.end('<d:multistatus xmlns:d="DAV:"/>') }, host='webdav-unit.invalid') {
   const folder = path.join(testRoot, String(++number))
   await fs.mkdir(folder)
   const requests = [], progress = []
@@ -36,7 +36,7 @@ async function fixture(handler = (_request, response) => { response.writeHead(20
   server.listen(0, '127.0.0.1'); await once(server, 'listening')
   const native = new DesktopWebDav({ dataDir: folder, safeStorage, progress: value => progress.push(value), request: (url, options, callback) => {
     assert.equal(url.protocol, 'https:')
-    assert.equal(url.hostname, 'webdav-unit.invalid')
+    assert.equal(url.hostname, host)
     return http.request({ hostname: '127.0.0.1', port: server.address().port, path: url.pathname, ...options }, callback)
   } })
   await native.initialize()
@@ -323,5 +323,36 @@ test('S3 rejects a changed recovery file and never persists a temporary API key'
     await fs.writeFile(dest,'changed')
     await assert.rejects(f.native.invoke('openRecovery'),/校验失败/)
     assert.ok(await f.native.invoke('recoveryStatus'))
+  }finally{await f.close()}
+})
+
+test('Nutstore only accepts matching bare tags with saved consent and never retries a failed strong condition',async()=>{
+  const data=Buffer.from('synthetic snapshot')
+  const config={...settings,url:'https://dav.jianguoyun.com/dav/synthetic/',mode:'manual',compact:true}
+  let tag='bare-1'
+  const f=await fixture((req,res)=>{
+    res.writeHead(req.method==='GET'?200:req.headers['if-match']?412:204,{ETag:tag})
+    res.end(req.method==='GET'?data:undefined)
+  },'dav.jianguoyun.com')
+  try{
+    const owner=await f.native.owner()
+    const name='UTA4-2026-12-16T10-00-00-000Z-'+owner+'-01234567.uta-backup'
+    const prune=(etag='bare-1')=>f.native.invoke('pruneSnapshot',{config,name,receipt:{size:data.length,verified:true,sha256:digest(data),etag}})
+    const saved=await f.native.save(config)
+    assert.equal(saved.nutstorePrune,true)
+    assert.equal(saved.keepRecent,10)
+    assert.equal((await f.native.load()).compact,true)
+    await prune()
+    assert.deepEqual(f.requests.map(r=>r.method),['GET','DELETE'])
+    assert.ok(f.requests.every(r=>!r.headers['if-match']))
+    tag='changed'
+    await assert.rejects(prune())
+    await assert.rejects(prune('W/"weak"'))
+    await f.native.save({...config,nutstorePrune:false,keepRecent:5})
+    assert.equal((await f.native.load()).keepRecent,5)
+    await assert.rejects(prune(tag))
+    tag='"strong"'
+    await assert.rejects(prune(tag),/412/)
+    assert.deepEqual(f.requests.filter(r=>r.method==='DELETE').map(r=>r.headers['if-match']),[undefined,tag])
   }finally{await f.close()}
 })

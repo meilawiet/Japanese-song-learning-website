@@ -35,8 +35,8 @@ test('UTC retention union, account isolation, invalid dates and duplicate names'
   assert.ok(!plan().remove.includes(old))
   expired.modified='bad'
   assert.equal(plan().remove.length,0)
-  assert.equal(keepCount({keepRecent:0}),5)
-  assert.equal(keepCount({keepRecent:101}),5)
+  assert.equal(keepCount({keepRecent:0}),10)
+  assert.equal(keepCount({keepRecent:101}),10)
   assert.equal(sourceId('UTA-legacy.uta-backup'),'')
 })
 test('batch limit, directory changed, required latest mismatch and stop on partial failure',async()=>{

@@ -1,7 +1,7 @@
 import { checkSong } from './learningBackup.js'
 
 export const CLOUD_AUDIO_NAME = /^_uta-audio-[a-f0-9]{64}\.bin$/u
-export const CLOUD_SNAPSHOT_NAME = /^UTA-[A-Za-z0-9_.-]+\.uta-backup$/u
+export const CLOUD_SNAPSHOT_NAME = /^UTA4?-[A-Za-z0-9_.-]+\.uta-backup$/u
 export const MAX_CLOUD_FILE = 500 * 1024 * 1024
 const songFields = ['id', 'title', 'artist', 'album', 'sourceFile', 'language', 'createdAt', 'duration', 'audioName', 'artworkUrl', 'artworkSourceUrl', 'artworkProvider', 'artworkChoice']
 const reservedSongFields = new Set([...songFields, 'lines', 'lyricsOnly', 'audio', 'audioBlob', 'isLocal',
