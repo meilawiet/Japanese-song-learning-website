@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedOn": "2026-12-21",
+  "updatedOn": "2026-12-27",
   "reminderThreshold": 10,
   "policy": {
     "reminderPresentation": "达到10项待发布内容时，发版提醒必须同时逐项展示当前全部verified条目的名称和简要说明；不包含released或cancelled条目。",
@@ -35,11 +35,11 @@
     "branch": "android-dev"
   },
   "currentLocalInstall": {
-    "version": "2.2.0",
-    "versionCode": 36,
-    "sha256": "7507f894de9288bfbcd54591431ae16eb00bee7bda8ec587986c7d4c87cca9f9",
+    "version": "2.2.1",
+    "versionCode": 37,
+    "sha256": "4e37fdafa7ae99e7820845759b11194969ef73fb1ef10b3eb2c3310bac7793ca",
     "published": false,
-    "basedOnCommit": "75172f3",
+    "basedOnCommit": "9b62040",
     "branch": "android-dev"
   },
   "reminder": {
@@ -48,6 +48,156 @@
     "userDecision": "用户明确授权 2.2.1 双平台发布与 android-dev 源码推送，全部核验通过，结转本批 6 项。"
   },
   "items": [
+    {
+      "id": "FEAT-20261225-130",
+      "type": "feature",
+      "title": "云同步自动略过已确认的异号同曲",
+      "summary": "扫描和导入预览使用相同的歌曲身份规则。唯一匹配的同曲不再提示重复核对，新歌和身份冲突仍需确认，保留本机学习记录。",
+      "status": "verified",
+      "startedOn": "2026-12-25",
+      "completedOn": "2026-12-25",
+      "verification": [
+        "175 项云同步、WebDAV 与安卓界面专项通过，覆盖旧检查点重检、唯一匹配、冲突和摘要异常。",
+        "安卓真机在真实坚果云隔离目录验证同曲略过、上传读回、按需音频校验和强停回滚。正常版同签名覆盖后回读一致。",
+        "Windows 1.4.5 隔离客户端与坚果云真实读写通过。安卓候选 APK 的同步模块读入真实回传样本，重复新增为 0、已有掌握记录保留。双格式交叉、同曲和冲突、清理边界在本地回环验证。未重测安卓真机。"
+      ],
+      "files": [
+        "src/lib/cloudSync.js",
+        "src/lib/cloudSyncClient.js",
+        "tests/cloudSync.test.mjs",
+        "README.md",
+        "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
+      ]
+    },
+    {
+      "id": "FEAT-20261224-129",
+      "type": "feature",
+      "title": "手动选择删除旧版及其他设备的云备份",
+      "summary": "历史备份可按来源勾选旧快照、核对并确认删除，逐份验证结果。自动清理仍仅限本机，所有附件受保护。",
+      "status": "verified",
+      "startedOn": "2026-12-24",
+      "completedOn": "2026-12-24",
+      "verification": [
+        "172 项云同步、WebDAV、安卓界面专项通过。隔离浏览器模拟切换来源、取消和确认两份合成备份。安卓签名构建与机主用户覆盖安装通过。",
+        "真实云盘未执行手选删除，Windows 待适配。"
+      ],
+      "files": [
+        "src/android-ui/OtherBackups.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/cloud.css",
+        "src/android-ui/AndroidHelp.jsx",
+        "src/components/WebDavPanel.jsx",
+        "src/lib/cloudHistory.js",
+        "src/lib/cloudSyncClient.js",
+        "src/lib/webDav.js",
+        "android/app/src/main/java/com/uta/songlearning/WebDavPlugin.java",
+        "tests/cloudRecoveryIsolation.test.mjs",
+        "README.md",
+        "docs/WEBDAV_BACKUP_FORMAT.md",
+        "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
+      ]
+    },
+    {
+      "id": "FEAT-20261224-128",
+      "type": "feature",
+      "title": "默认精简云备份与空间明细",
+      "summary": "支持压缩的设备默认开启精简备份，可手动关闭。区分主文件与上传总量，按内容复用歌曲目录、封面、头像和音频。历史备份区分两种格式并显示分项容量，继续支持兼容备份。",
+      "status": "verified",
+      "startedOn": "2026-12-24",
+      "completedOn": "2026-12-24",
+      "verification": [
+        "117 项云同步及恢复测试、17 项个人页和同步界面测试、4 项音频测试、共享 check/s1/s2/s3/s4 android、安卓前端构建及 WebDAV 原生 Java 编译通过。",
+        "安卓真机 WebView 与原生 WebDAV 在坚果云隔离目录验证 v3、v4、图片复用、空间统计和进度上传，合成曲库内存验证新增与整份恢复。另用模拟传输覆盖缺附件、中断补验和分格式保留。未测试真实音频传输或 Windows 双向联调，当时默认写 v3。",
+        "后续默认值调整已验证缺省写 v4 和显式关闭写 v3，主文件与传输总量分开统计。154 项专项和共享五组校验通过，正常版已覆盖安装。"
+      ],
+      "files": [
+        "src/lib/cloudCompact.js",
+        "src/lib/cloudBackup.js",
+        "src/lib/cloudHistory.js",
+        "src/lib/cloudSync.js",
+        "src/lib/cloudSyncClient.js",
+        "src/lib/webDav.js",
+        "src/components/WebDavPanel.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "android/app/src/main/java/com/uta/songlearning/WebDavPlugin.java",
+        "tests/cloudRecoveryIsolation.test.mjs",
+        "tests/androidMine.test.mjs",
+        "README.md",
+        "docs/WEBDAV_BACKUP_FORMAT.md",
+        "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md"
+      ]
+    },
+    {
+      "id": "FIX-20261224-127",
+      "type": "fix",
+      "title": "坚果云备份自动清理与结果提示",
+      "summary": "坚果云默认兼容清理，保留本机最近 10 份。手动预览全部候选后一次确认，自动清理仍需开启。回读核对本机快照，逐份确认删除结果，显示已清理数量及暂停原因，不删除附件和其他设备备份。",
+      "status": "verified",
+      "startedOn": "2026-12-24",
+      "completedOn": "2026-12-24",
+      "verification": [
+        "104 项云同步、调度与恢复测试，16 项个人页与云同步 UI 测试、4 项音频隔离测试、共享四组 Android 校验及前端构建通过。含目录省略引号与冲突、弱版本、回执缺失、断网、分批清理与多设备隔离。",
+        "真机在坚果云隔离目录验证，目录和回读均为无引号版本，不匹配的 If-Match 未阻止测试文件的 GET 和 DELETE，已确认安全暂停。支持强版本的清理路径通过模拟测试。该记录为兼容模式接入前的默认模式验证。",
+        "154 项专项含一次手动处理 20 份、保留 10 份及他端保护、目录变化停批和默认兼容开关，内存模拟通过。",
+        "此前 148 项云同步、安卓界面及 WebDAV 专项测试，5 组共享协议检查、安卓构建、发行签名验证与机主用户覆盖安装通过。",
+        "真机在坚果云新建隔离目录，使用合成纯歌词快照。保留最近 1 份，前三次上传严格模式没有删除，标记第二份保留。第四次开启兼容模式后自动清理 2 份，复列目录确认仅余第二份和第四份。未访问个人备份及音频。Windows 及真实强 ETag 服务待验。"
+      ],
+      "files": [
+        "android/app/src/main/java/com/uta/songlearning/WebDavPlugin.java",
+        "docs/WEBDAV_BACKUP_FORMAT.md",
+        "docs/UTA_CROSS_PLATFORM_DATA_PROTOCOL.md",
+        "src/lib/cloudHistory.js",
+        "src/lib/cloudSyncClient.js",
+        "src/lib/webDav.js",
+        "src/components/WebDavPanel.jsx",
+        "src/android-ui/CloudPage.jsx",
+        "src/android-ui/AndroidHelp.jsx",
+        "tests/cloudReliability.test.mjs",
+        "tests/cloudRecoveryIsolation.test.mjs",
+        "tests/androidMine.test.mjs",
+        "README.md"
+      ]
+    },
+    {
+      "id": "FIX-20261222-126",
+      "type": "fix",
+      "title": "点开本句 AI 解析不再中断播放",
+      "summary": "查看、首次生成和收起解析时保持当前播放状态。逐句仍在句尾停止，跟唱和循环跟读按原设置继续。",
+      "status": "verified",
+      "startedOn": "2026-12-22",
+      "completedOn": "2026-12-22",
+      "verification": [
+        "两项回归测试修复前均复现暂停，修复后通过。含上述测试的 50 项专项回归及安卓前端构建通过。",
+        "安卓手机 Chrome 隔离运行本次前端，使用合成音频和缓存解析，实测展开、收起、跟唱跨句、逐句句尾停止、手动暂停及循环跟读通过。首次生成使用模拟异步测试。已同签名覆盖安装，应用内操作待验。"
+      ],
+      "files": [
+        "src/App.jsx",
+        "tests/analysisPlayback.test.mjs",
+        "src/android-ui/AndroidHelp.jsx",
+        "README.md"
+      ]
+    },
+    {
+      "id": "FIX-20261221-125",
+      "type": "fix",
+      "title": "修复每次升级版本后重复弹出学习偏好引导",
+      "summary": "学习偏好引导改为首次使用一次性展示：设置或跳过时写入本机完成标记，并兼容旧版本号标记与已完成用户，升级任何版本不再重复弹出。",
+      "status": "verified",
+      "startedOn": "2026-12-21",
+      "completedOn": "2026-12-21",
+      "verification": [
+        "2026-12-21 因权限问题未执行测试。2026-12-22 补验 learningOnboarding 7 项通过，覆盖首次弹出、保存或跳过、兼容旧标记及存储异常。安卓前端构建和 git diff --check 通过。已随 126 覆盖安装，未在正式应用内实测引导。"
+      ],
+      "files": [
+        "src/lib/japaneseLevel.js",
+        "src/App.jsx",
+        "src/components/JapaneseLevelOnboarding.jsx",
+        "tests/learningOnboarding.test.mjs",
+        "README.md",
+        "src/android-ui/AndroidHelp.jsx"
+      ]
+    },
     {
       "id": "FEAT-20261221-124",
       "type": "feature",
@@ -5221,6 +5371,14 @@
   ],
   "localInstallHistory": [
     {
+      "version": "2.2.0",
+      "versionCode": 36,
+      "sha256": "7507f894de9288bfbcd54591431ae16eb00bee7bda8ec587986c7d4c87cca9f9",
+      "published": false,
+      "basedOnCommit": "75172f3",
+      "branch": "android-dev"
+    },
+    {
       "version": "2.1.4",
       "versionCode": 35,
       "sha256": "41870741c9c259c6ff47309c02fca30b02c207f2b1e8c0ec0dc2845370bd5f64",
@@ -5353,6 +5511,14 @@
       "sha256": "cbff0584d204770fc0cd77dd761da9e38436c3176cd369e2ce6083c360d30f3e",
       "published": false,
       "basedOnCommit": "08a893e",
+      "branch": "android-dev"
+    },
+    {
+      "version": "2.2.1",
+      "versionCode": 37,
+      "sha256": "171b97d7b872ef65ad3f8fe35cdf15b0549b34c34fe460dc391db241f2bc21e0",
+      "published": false,
+      "basedOnCommit": "9b62040",
       "branch": "android-dev"
     }
   ]

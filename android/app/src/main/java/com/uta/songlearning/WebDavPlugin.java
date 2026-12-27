@@ -30,7 +30,9 @@ public class WebDavPlugin extends Plugin {
         String name=call.getString("name","");
         // 原仅允许备份文件：if(!name.isEmpty()&&!name.matches("[A-Za-z0-9_.-]+\\.uta-backup")) throw new IOException("云备份文件名无效。");
         // 原始音频使用固定哈希文件名，不放宽目录穿越或任意文件访问。
-        if(!name.isEmpty()&&!name.matches("[A-Za-z0-9_.-]+\\.uta-backup")&&!name.matches("_uta-audio-[a-f0-9]{64}\\.bin")) throw new IOException("云备份文件名无效。");
+        // if(!name.isEmpty()&&!name.matches("[A-Za-z0-9_.-]+\\.uta-backup")&&!name.matches("_uta-audio-[a-f0-9]{64}\\.bin")) throw new IOException("云备份文件名无效。");
+        // S4 仅放行三个新增的固定摘要附件名，附件不能进入 pruneSnapshot。
+        if(!name.isEmpty()&&!name.matches("[A-Za-z0-9_.-]+\\.uta-backup")&&!name.matches("_uta-(audio|cover|avatar|catalog)-[a-f0-9]{64}\\.bin")) throw new IOException("云备份文件名无效。");
         if(!directory&&name.isEmpty()) throw new IOException("请选择云备份文件。");
         HttpUrl root=base.newBuilder().encodedPath(base.encodedPath().replaceAll("/+$","")+"/").build();
         HttpUrl url=directory?root:root.newBuilder().addPathSegment(name).build();
@@ -116,34 +118,68 @@ public class WebDavPlugin extends Plugin {
     @PluginMethod public void read(PluginCall call) {run(call,()->{byte[] bytes=WebDavFileChunks.read(file(call),call.getData().opt("offset"));JSObject result=new JSObject();result.put("data",Base64.encodeToString(bytes,Base64.NO_WRAP));return result;});}
     @PluginMethod public void release(PluginCall call) {run(call,()->{File target=files.remove(call.getString("id",""));if(target!=null)target.delete();return new JSObject();});}
     // 只用于清理本轮自动创建的测试备份，产品界面不提供删除用户云文件操作。
-    // 仅允许本安装格式的快照。再次以版本条件读取原始字节并核验摘要，禁止降级为无条件删除。
-    @PluginMethod public void pruneSnapshot(PluginCall call){run(call,()->{
+    // 仅允许本安装格式的快照。再次以版本条件读取原始字节并核验摘要，严格模式禁止降级。
+//     @PluginMethod public void pruneSnapshot(PluginCall call){run(call,()->{
+    // 自动轮换入口只认本机文件。手动点选使用单独入口，来源规则互斥。
+    @PluginMethod public void pruneSnapshot(PluginCall call){run(call,()->deleteVerified(call,false));}
+    @PluginMethod public void deleteSelectedSnapshot(PluginCall call){run(call,()->deleteVerified(call,true));}
+    private JSObject deleteVerified(PluginCall call,boolean selected) throws Exception {
         String owner=call.getString("owner",""),name=call.getString("name","");
         String tag=call.getString("etag",""),sha=call.getString("sha256","");
-        if(!owner.matches("a[0-9a-f]{32}")||!name.matches("UTA-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-"+owner+"-[0-9a-f]{8}\\.uta-backup")
-            ||!tag.matches("\"[\\x21\\x23-\\x7e]{1,200}\"")||!sha.matches("[0-9a-f]{64}"))
+        // if(!owner.matches("a[0-9a-f]{32}")||!name.matches("UTA-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-"+owner+"-[0-9a-f]{8}\\.uta-backup")
+        // 两种格式都验证来源、大小与摘要。仅独立授权的坚果云裸版本分支允许普通删除。
+        boolean bare=Boolean.TRUE.equals(call.getData().opt("bare"));
+        JSObject config=call.getObject("config",new JSObject());
+        HttpUrl endpoint=HttpUrl.parse(config.getString("url",""));
+        int expected=call.getInt("size",0);
+        boolean permitted=bare && Boolean.TRUE.equals(config.opt("nutstorePrune"))
+            && endpoint!=null && endpoint.isHttps() && endpoint.host().equals("dav.jianguoyun.com") && endpoint.port()==443
+            && tag.matches("[A-Za-z0-9._:+-]{1,200}") && tag.equals(call.getString("listed",""));
+//         if(!owner.matches("a[0-9a-f]{32}")||!name.matches("UTA4?-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-"+owner+"-[0-9a-f]{8}\\.uta-backup")
+        // 旧版 v1–v3 省略来源，现代快照必须带安卓或 Windows 安装标识。禁止路径、任意文件及所有独立附件。
+        String time="\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z-";
+        String suffix="[0-9a-f]{8}\\.uta-backup";
+        boolean validOwner=owner.matches("a[0-9a-f]{32}");
+        boolean local=validOwner && name.matches("UTA4?-"+time+owner+"-"+suffix);
+        boolean external=(validOwner||owner.isEmpty()) && !local && name.equals(call.getString("confirmedName",""))
+            && (name.matches("UTA-"+time+suffix)||name.matches("UTA4?-"+time+"[aw][0-9a-f]{32}-"+suffix));
+        if(!(selected?external:local)
+//             ||!tag.matches("\"[\\x21\\x23-\\x7e]{1,200}\"")||!sha.matches("[0-9a-f]{64}"))
+            ||expected<=0||expected>LIMIT||(bare?!permitted:!tag.matches("\"[\\x21\\x23-\\x7e]{1,200}\""))||!sha.matches("[0-9a-f]{64}"))
             throw new IOException("该备份不允许清理。");
-        Request read=request(call,"GET",null,false).header("If-Match",tag).build();
+//         Request read=request(call,"GET",null,false).header("If-Match",tag).build();
+        // 严格模式不降级。GET 与 DELETE 均禁止重定向，普通删除不自动重试。
+        Request.Builder readBuilder=request(call,"GET",null,false);
+        if(!bare)readBuilder.header("If-Match",tag);
+        Request read=readBuilder.build();
         try(Response response=client.newCall(read).execute()){
-            if(response.code()!=200||!tag.equals(response.header("ETag")))throw new IOException("备份版本有变化，已停止清理。");
+//             if(response.code()!=200||!tag.equals(response.header("ETag")))throw new IOException("备份版本有变化，已停止清理。");
+            if(response.code()!=200||response.headers("ETag").size()!=1||!tag.equals(response.header("ETag")))throw new IOException("备份版本有变化，已停止清理。");
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
             try(InputStream input=response.body().byteStream()){
                 byte[] bytes=new byte[65536];int count;long total=0;
                 while((count=input.read(bytes))!=-1){
-                    if((total+=count)>LIMIT)throw new IOException("备份大小异常。");
+//                     if((total+=count)>LIMIT)throw new IOException("备份大小异常。");
+                    if((total+=count)>expected)throw new IOException("备份大小异常。");
                     digest.update(bytes,0,count);
                 }
+                if(total!=expected)throw new IOException("备份大小变化，已停止清理。");
             }
             StringBuilder hex=new StringBuilder();
             for(byte value:digest.digest())hex.append(String.format(Locale.ROOT,"%02x",value&255));
             if(!sha.equals(hex.toString()))throw new IOException("备份内容有变化，已停止清理。");
         }
-        Request delete=request(call,"DELETE",null,false).header("If-Match",tag).build();
-        try(Response response=client.newCall(delete).execute()){
+//         Request delete=request(call,"DELETE",null,false).header("If-Match",tag).build();
+        Request.Builder deletion=request(call,"DELETE",null,false);
+        if(!bare)deletion.header("If-Match",tag);
+        Request delete=deletion.build();
+//         try(Response response=client.newCall(delete).execute()){
+        try(Response response=client.newBuilder().retryOnConnectionFailure(false).build().newCall(delete).execute()){
             if(response.code()!=200&&response.code()!=204)throw new IOException("云端未确认清理，请刷新目录。");
         }
         return new JSObject();
-    });}
+//    });}
+    }
     @PluginMethod public void deleteTest(PluginCall call) {run(call,()->{if(!call.getString("name","").startsWith("_uta-test-"))throw new IOException("仅可清理 UTA 临时测试文件。");try(Response response=client.newCall(request(call,"DELETE",null,false).build()).execute()){check(response);}return new JSObject();});}
     @Override protected void handleOnDestroy(){worker.shutdownNow();for(File file:files.values())file.delete();files.clear();super.handleOnDestroy();}
 }

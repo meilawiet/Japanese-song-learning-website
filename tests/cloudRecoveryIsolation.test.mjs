@@ -21,8 +21,12 @@ globalThis.DOMParser=class extends XmlParser{
   parseFromString(...args){const doc=super.parseFromString(...args);doc.querySelector=()=>doc.getElementsByTagName('parsererror')[0]||null;return doc}
 }
 const {webDavUpload,webDavDownload,webDavList}=await import('../src/lib/webDav.js')
-const {syncClient,cleanHistory}=await import('../src/lib/cloudSyncClient.js')
-const {historyPlan,remember,receipts,ownerId}=await import('../src/lib/cloudHistory.js')
+// 原导入 const {syncClient,cleanHistory}=await import('../src/lib/cloudSyncClient.js')
+// 复核也走与真实客户端相同的下载和摘要校验。
+// const {syncClient,cleanHistory,recheckHistory}=await import('../src/lib/cloudSyncClient.js')
+const {deleteSelectedHistory,syncClient,cleanHistory,recheckHistory}=await import('../src/lib/cloudSyncClient.js')
+// const {historyPlan,remember,receipts,ownerId}=await import('../src/lib/cloudHistory.js')
+const {externalCandidates,historyPlan,remember,receipts,ownerId}=await import('../src/lib/cloudHistory.js')
 const sync=await import('../src/lib/cloudSync.js')
 const {journal,protectedImport,recoverPending}=await import('../src/lib/cloudRecovery.js')
 const {restoreCloudData,restoreWithRecovery,resumeCloudRecovery,collectCloudExtras}=await import('../src/lib/cloudData.js')
@@ -37,7 +41,9 @@ after(()=>{
   for(const [key,descriptor] of Object.entries(originals))if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key]
 })
 
-const config={url:'https://127.0.0.1/phase4/',username:'synthetic',password:'synthetic-webdav-password',auto:true,mode:'realtime',syncSeconds:600,keepRecent:1,autoPrune:true}
+// const config={url:'https://127.0.0.1/phase4/',username:'synthetic',password:'synthetic-webdav-password',auto:true,mode:'realtime',syncSeconds:600,keepRecent:1,autoPrune:true}
+// 旧格式专项继续显式写 v3，缺省格式由独立测试覆盖。
+const config={url:'https://127.0.0.1/phase4/',username:'synthetic',password:'synthetic-webdav-password',auto:true,mode:'realtime',syncSeconds:600,keepRecent:1,compact:false,autoPrune:true}
 const clone=structuredClone
 const blank=()=>({progress:{learnedBySong:{},reviewItems:[],favoriteSongIds:[],corrections:{},meaningOverrides:{}},annotations:{},aiReviews:{},sentenceExplanations:{},artworkOverrides:{}})
 const song=id=>({id,title:'合成 '+id,artist:'隔离测试',createdAt:1,isLocal:true,lyricsOnly:true,audioBlob:null,lines:[{id:0,start:null,text:'忘れない',translation:''}]})
@@ -152,6 +158,132 @@ const backup=(songs=[song('local-original')],state=blank())=>({songs,state,extra
 const snapshot=data=>createCloudBackup(createLearningBackup([],data.state),{...data.extras,catalog:{version:2,songs:data.songs.map(({audioBlob,isLocal,...rest})=>({...rest,audio:null}))}},null)
 const puts=server=>server.calls.filter(call=>call.method==='PUT')
 const deletes=server=>server.calls.filter(call=>call.method==='DELETE')
+
+// S4 隔离环境沿用真实上传、回读、自动清理与下载，所有图片都是无个人信息的合成字节。
+const {cloudSpace}=await import('../src/lib/cloudHistory.js')
+const {gzipSync,gunzipSync}=await import('node:zlib')
+function compactFixture(){
+  const {storage}=environment(),server=dav(),settings={...config,compact:true,autoPrune:false}
+  const data=backup()
+  const cover='data:image/jpeg;base64,'+Buffer.alloc(82000,9).toString('base64')
+  data.songs[0].artworkUrl=cover
+  data.state.artworkOverrides['local-original']={artworkUrl:cover}
+  data.avatar=new Blob([Buffer.alloc(16500,17)],{type:'image/gif'})
+  data.extras.profile.avatarStored=true
+  const save=()=>storage.setItem('uta-webdav-v1',JSON.stringify({...settings,password:undefined}))
+  save()
+  const run=async()=>{
+    sync.queueCloudEdit(settings,storage)
+    return syncClient(settings,async()=>data)
+  }
+  return {storage,server,settings,data,save,run}
+}
+test('S4 重复封面只传一次，修改进度只上传小快照，独立附件可还原',async()=>{
+  const {storage,server,data,settings,run}=compactFixture()
+  const first=await run()
+  assert.match(first.uploaded,/^UTA4-/)
+  assert.equal(puts(server).length,4)
+  assert.equal(puts(server).at(-1).name,first.uploaded)
+  data.state.progress.learnedBySong['local-original']=[0]
+  data.extras.syncV2=captureMerge(data.songs,data.state.progress,storage)
+  const second=await run()
+  assert.equal(puts(server).length,5)
+  assert.equal(puts(server).at(-1).name,second.uploaded)
+  assert.ok(second.transfer.uploadedBytes<2048)
+  const files=await webDavList(settings)
+  assert.equal(files.length,2)
+  const sizes=cloudSpace(files)
+  assert.equal(sizes.cover,82000)
+  assert.equal(sizes.avatar,16500)
+  assert.equal(sizes.total,[...server.files.values()].reduce((n,f)=>n+f.blob.size,0))
+  assert.equal(historyPlan(files,settings,storage).verified.length,2)
+  const blob=await webDavDownload(settings,second.uploaded)
+  assert.equal(blob.size,second.transfer.uploadedBytes)
+  const preview=await inspectCloudBackup(blob)
+  assert.deepEqual(preview.manifest.progress.learnedBySong,data.state.progress.learnedBySong)
+  assert.deepEqual(preview.manifest.artworkOverrides,data.state.artworkOverrides)
+  assert.deepEqual(preview.extras.syncV2,data.extras.syncV2)
+  assert.equal(preview.manifest.songs[0].artworkUrl,data.songs[0].artworkUrl)
+  assert.equal(await sha(preview.avatar),await sha(data.avatar))
+  assert.equal(preview.avatar.type,data.avatar.type)
+  assert.equal(server.staged.size,0)
+})
+test('S4 修改歌词只替换目录，改头像只新增头像，旧快照仍可读',async()=>{
+  const {server,data,settings,run}=compactFixture()
+  const first=await run()
+  data.songs[0].lines[0].translation='新的翻译'
+  await run()
+  assert.match(puts(server)[4].name,/^_uta-catalog-/)
+  data.avatar=new Blob(['new'],{type:'image/png'})
+  const last=await run()
+  assert.equal(puts(server).length,8)
+  assert.match(puts(server)[6].name,/^_uta-avatar-/)
+  const open=async name=>inspectCloudBackup(await webDavDownload(settings,name))
+  assert.equal((await open(first.uploaded)).manifest.songs[0].lines[0].translation,'')
+  assert.equal((await open(last.uploaded)).manifest.songs[0].lines[0].translation,'新的翻译')
+})
+// 已保存的旧配置没有格式字段，第一次同步就使用精简快照；手动关闭后继续写 v3。
+test('支持压缩的设备缺省写精简，显式关闭恢复兼容，传输区分主文件与附件',async()=>{
+  const {server,settings,run,save}=compactFixture()
+  delete settings.compact
+  save()
+  const first=await run()
+  assert.match(first.uploaded,/^UTA4-/)
+  assert.equal(first.transfer.snapshotBytes,server.files.get(first.uploaded).blob.size)
+  assert.ok(first.transfer.uploadedBytes>first.transfer.snapshotBytes)
+  settings.compact=false;save()
+  const old=await run()
+  assert.match(old.uploaded,/^UTA-/)
+  assert.equal(old.transfer.snapshotBytes,server.files.get(old.uploaded).blob.size)
+})
+test('S4 切换格式无内容变动仍提交，自动清理保留两种格式最后一份',async()=>{
+  const {server,settings,save,run,storage}=compactFixture()
+  settings.compact=false;save()
+  const legacy=await run()
+  assert.match(legacy.uploaded,/^UTA-/)
+  server.files.get(legacy.uploaded).modified=new Date(Date.now()-60*server.day).toUTCString()
+  settings.compact=true;settings.autoPrune=true;save()
+  const packed=await run()
+  assert.match(packed.uploaded,/^UTA4-/)
+  server.files.get(packed.uploaded).modified=new Date(Date.now()-50*server.day).toUTCString()
+  assert.equal((await run()).uploaded,undefined)
+  settings.compact=false;save()
+  const back=await run()
+  assert.match(back.uploaded,/^UTA-/)
+  assert.deepEqual(deletes(server).map(x=>x.name),[legacy.uploaded])
+  assert.equal(historyPlan(await webDavList(settings),settings,storage).verified.length,2)
+  for(const name of [back.uploaded,packed.uploaded])assert.ok((await inspectCloudBackup(await webDavDownload(settings,name))).cloudCatalog)
+})
+for(const fault of ['missing','corrupt','wrong-size','bad-gzip','unsafe-ref'])test('S4 拒绝损坏或缺失附件 '+fault,async()=>{
+  const {server,settings,run}=compactFixture()
+  const {uploaded}=await run()
+  const name=puts(server).find(x=>x.name.startsWith('_uta-cover-')).name
+  if(fault==='missing')server.files.delete(name)
+  if(fault==='corrupt'||fault==='wrong-size')server.put(name,new Blob([Buffer.alloc(fault==='corrupt'?82000:11,6)]),'"changed"')
+  if(fault==='bad-gzip')server.put(uploaded,server.files.get(uploaded).blob.slice(0,-1))
+  if(fault==='unsafe-ref'){
+    const root=JSON.parse(gunzipSync(await server.files.get(uploaded).blob.arrayBuffer()))
+    root.catalog.sha256='../outside'
+    server.put(uploaded,new Blob([gzipSync(JSON.stringify(root))]))
+  }
+  await assert.rejects(webDavDownload(settings,uploaded))
+  assert.equal(server.calls.some(c=>c.name?.includes('..')),false)
+  assert.equal(server.staged.size,0)
+  assert.equal(deletes(server).length,0)
+})
+test('S4 附件上传失败不提交快照，重试仅补传缺件',async()=>{
+  const {server,run}=compactFixture(),send=server.transport.upload
+  server.transport.upload=opts=>{
+    if(opts.name.startsWith('_uta-catalog-'))throw Error('offline')
+    return send(opts)
+  }
+  await assert.rejects(run(),/offline/)
+  assert.equal(puts(server).some(x=>x.name.endsWith('.uta-backup')),false)
+  server.transport.upload=send
+  await run()
+  assert.equal(puts(server).filter(x=>x.name.startsWith('_uta-cover-')).length,1)
+  assert.equal(server.staged.size,0)
+})
 
 for(const failure of ['response-lost','offline-before'])test(`上传异常 ${failure}：重查同名快照，回执验证前保留 outbox`,async()=>{
   const {storage}=environment(),server=dav(),data=backup()
@@ -296,6 +428,291 @@ async function historyFixture(){
   for(const name of others.slice(2))server.put(name,blob)
   return {storage,server,others}
 }
+// 坚果云只替换内存传输，不访问真实服务器。强版本仍须走原 mock 的 If-Match 分支。
+for(const scenario of ['off','on','pin','revoked','stale','partial','strong','wrong-host']){
+  test('坚果云上传后自动清理及目录确认 '+scenario,async()=>{
+    const {storage}=environment(),server=dav()
+    const value={...config,url:scenario==='wrong-host'?'https://dav.jianguoyun.com.example.org/test/':'https://dav.jianguoyun.com/test/',nutstorePrune:scenario!=='off'}
+    const save=c=>storage.setItem('uta-webdav-v1',JSON.stringify({...c,password:undefined}))
+    save(value)
+    const directory=server.transport.directory,strict=server.transport.pruneSnapshot
+    server.transport.directory=async()=>({xml:(await directory()).xml.replaceAll(config.url,value.url)})
+    if(scenario!=='strong')server.state.tag='abc_123-xyz'
+    const deleted=[]
+    server.transport.pruneSnapshot=async request=>{
+      if(scenario==='strong'){assert.equal(request.bare,false);return strict(request)}
+      assert.ok(['on','partial','stale','revoked','pin'].includes(scenario))
+      const {name,etag,listed,bare,size,sha256}=request
+      assert.equal(bare,true);assert.equal(etag,listed)
+      assert.equal(etag,server.files.get(name).etag)
+      assert.equal(size,server.files.get(name).blob.size)
+      assert.equal(sha256,await sha(server.files.get(name).blob))
+      if(scenario==='partial'&&deleted.length===1)throw Error('offline')
+      deleted.push(name)
+      if(scenario==='revoked')save({...value,nutstorePrune:false})
+      if(scenario!=='stale')server.files.delete(name)
+    }
+    const names=[]
+    for(let i=0;i<4;i++){
+      const current={...value,autoPrune:i===3}
+      save(current);sync.queueCloudEdit(current,storage)
+      const result=await syncClient(current,async()=>backup([song('local-jgy-'+i)]),{automatic:true})
+      assert.ok(result.uploaded)
+      names.push(result.uploaded)
+      if(i<3)server.files.get(result.uploaded).modified=new Date(Date.now()-(40-i)*server.day).toUTCString()
+      if(scenario==='pin'&&i===1)remember(value,storage,names[1],{...receipts(value,storage)[names[1]],pinned:true})
+    }
+    const note=sync.readSyncState(value).lastPrune.note
+    assert.ok(server.files.has(names[3]))
+    if(scenario==='strong'){assert.equal(deletes(server).length,3);return}
+    if(['off','wrong-host'].includes(scenario)){assert.equal(deleted.length,0);assert.match(note,/暂停/)}
+    if(scenario==='on'){assert.equal(server.files.size,1);assert.match(note,/已清理 3 份/)}
+    if(scenario==='pin'){assert.ok(server.files.has(names[1]));assert.equal(deleted.length,2)}
+    if(scenario==='stale'){assert.equal(deleted.length,1);assert.ok(receipts(value,storage)[deleted[0]]);assert.doesNotMatch(note,/已清理/)}
+    if(['partial','revoked'].includes(scenario)){assert.equal(deleted.length,1);assert.match(note,/已清理 1 份.*暂停/)}
+  })
+}
+// 模拟 30 份本机和 28 份他端快照，走真实 cleanHistory / webDavList / pruneRemote，不连网。
+for(const scenario of ['all','disabled','change','auto']){
+  test('坚果云缺省设置和完整清理 '+scenario,async()=>{
+    const {storage}=environment(),server=dav(),owner=ownerId(storage,true)
+    const c={...config,url:'https://dav.jianguoyun.com/dav/history/',keepRecent:10}
+    if(scenario==='disabled')c.nutstorePrune=false
+    storage.setItem('uta-webdav-v1',JSON.stringify({...c,password:undefined}))
+    const blob=snapshot(backup()),sha256=await sha(blob),names=[]
+    for(let i=0;i<58;i++){
+      const time=new Date(Date.now()-i*server.day),source=i<30?owner:'w'+'1'.repeat(32)
+      const name='UTA-'+time.toISOString().replace(/[:.]/g,'-')+'-'+source+'-00000000.uta-backup'
+      const etag='bare'+i
+      names.push(name)
+      server.put(name,blob,etag,time.toUTCString())
+      if(i<30)remember(c,storage,name,{verified:true,size:blob.size,etag,sha256})
+    }
+    const directory=server.transport.directory,removed=[]
+    server.transport.directory=async()=>({xml:(await directory()).xml.replaceAll(config.url,c.url)})
+    server.transport.pruneSnapshot=async request=>{
+      assert.equal(request.config.nutstorePrune,true)
+      assert.equal(request.bare,true)
+      assert.equal(request.sha256,sha256)
+      assert.equal(request.name,names[10+removed.length])
+      removed.push(request.name);server.files.delete(request.name)
+      if(scenario==='change'&&removed.length===11)server.files.get(names[28]).etag='changed'
+    }
+    const plan=historyPlan(await webDavList(c),c,storage)
+    if(scenario==='disabled'){assert.equal(plan.remove.length,0);return}
+    assert.equal(plan.remove.length,20)
+    const counts=[]
+    const run=()=>cleanHistory(c,()=>true,scenario==='auto'?undefined:plan.remove,undefined,undefined,n=>counts.push(n))
+    if(scenario==='change'){
+      await assert.rejects(run(),/变化/)
+      assert.equal(removed.length,11)
+      assert.equal(counts.at(-1),11)
+    }else{
+      const n=scenario==='auto'?10:20
+      assert.equal(await run(),n)
+      assert.equal(counts.at(-1),n)
+      assert.deepEqual([...server.files.keys()],[...names.slice(0,10),...names.slice(10+n)])
+    }
+  })
+}
+// 他端手选使用相同的合成原生桥。只校验主文件，禁止跟随音频、目录、头像等附件引用。
+function otherFixture(nutstore=false){
+  const {storage}=environment(),server=dav(),owner=ownerId(storage,true)
+  const c=nutstore?{...config,url:'https://dav.jianguoyun.com/dav/demo/'}:config
+  storage.setItem('uta-webdav-v1',JSON.stringify({...c,password:undefined}))
+  const directory=server.transport.directory
+  server.transport.directory=async()=>({xml:(await directory()).xml.replaceAll(config.url,c.url)})
+  const blob=snapshot(backup()),gzip=new Blob([gzipSync('{"version":4}')])
+  const stamp='2026-12-24T12-00-00-000Z-',android='a'+'d'.repeat(32),windows='w'+'e'.repeat(32)
+  const add=(id,i,compact=false)=>{
+    const name=(compact?'UTA4-':'UTA-')+stamp+(id?id+'-':'')+'0000000'+i+'.uta-backup'
+    server.put(name,compact?gzip:blob,nutstore?'bare'+i:'"strong'+i+'"')
+    return name
+  }
+  const names=[add('',0),add('',1),add(android,2),add(windows,3,true),add(owner,4)]
+  const audio='_uta-audio-'+'a'.repeat(64)+'.bin'
+  server.put(audio,blob)
+  server.put('UTA-arbitrary.uta-backup',blob)
+  const list=async()=>externalCandidates(await webDavList(c,false),owner)
+  const pick=async ids=>{const files=await list();return ids.map(i=>files.find(f=>f.name===names[i]))}
+  const removed=[]
+  server.transport.deleteSelectedSnapshot=async req=>{
+    assert.equal(req.name,req.confirmedName)
+    assert.ok(names.slice(0,4).includes(req.name))
+    assert.equal(req.bare,nutstore)
+    const item=server.files.get(req.name)
+    assert.equal(req.etag,item.etag)
+    assert.equal(req.size,item.blob.size)
+    assert.equal(req.sha256,await sha(item.blob))
+    removed.push(req.name)
+    server.files.delete(req.name)
+  }
+  const run=(files,args)=>deleteSelectedHistory(c,files,{owner,confirmed:true,...args})
+  return {storage,c,owner,server,removed,names,audio,pick,run,list}
+}
+for(const bare of [false,true])test('手选旧版、安卓和 Windows，默认轮换不接管，音频零读取 '+bare,async()=>{
+  const {storage,c,server,removed,names,audio,pick,run,list}=otherFixture(bare)
+  assert.equal((await list()).length,4)
+  assert.equal(historyPlan(await webDavList(c,false),c,storage).remove.length,0)
+  await run(await pick([0]))
+  assert.equal(server.files.has(names[1]),true)
+  await run(await pick([2]))
+  await run(await pick([3]))
+  assert.deepEqual(removed,[names[0],names[2],names[3]])
+  assert.equal(server.staged.size,0)
+  assert.equal(server.calls.some(x=>x.name===audio),false)
+  assert.ok(server.files.has(audio)&&server.files.has(names[4]))
+  assert.deepEqual(receipts(c,storage),{})
+})
+test('手选同来源多份，逐份确认后才计数',async()=>{
+  const {run,pick,removed,names}=otherFixture()
+  const counts=[]
+  await run(await pick([0,1]),{progress:n=>counts.push(n)})
+  assert.deepEqual(removed,names.slice(0,2))
+  assert.deepEqual(counts,[1,2])
+})
+for(const fault of ['cancel','local','arbitrary','attachment','mixed','duplicate','account','pending','changed','header','missing','weak','revoked','receipt']){
+  test('他端手选拒绝越权或不稳定的文件 '+fault,async()=>{
+    const {storage,c,server,names,audio,pick,run,removed}=otherFixture(true)
+    let [f]=await pick([0]),batch=[f],opts={}
+    if(fault==='cancel')opts.confirmed=false
+    if(fault==='local')f.name=names[4]
+    if(fault==='attachment')f.name=audio
+    if(fault==='arbitrary')f.name='UTA-arbitrary.uta-backup'
+    if(fault==='mixed')batch=await pick([0,2])
+    if(fault==='duplicate')batch.push(f)
+    if(fault==='account')storage.setItem('uta-webdav-v1',JSON.stringify({...c,username:'changed'}))
+    if(fault==='pending')sync.recordSync(c,{pending:{key:sync.fileKey(f)}},'pending',storage)
+    if(fault==='receipt')remember(c,storage,f.name,{pinned:true})
+    if(fault==='changed')server.files.get(f.name).etag='new'
+    if(fault==='header')server.files.get(f.name).blob=new Blob([new Uint8Array(f.size)])
+    if(fault==='missing'||fault==='weak')server.files.get(f.name).etag=f.etag=fault==='weak'?'W/"weak"':''
+    if(fault==='revoked')storage.setItem('uta-webdav-v1',JSON.stringify({...c,nutstorePrune:false}))
+    await assert.rejects(run(batch,opts))
+    assert.equal(removed.length,0)
+    assert.equal(server.staged.size,0)
+  })
+}
+test('手选首份成功后剩余项变化或目录未确认则停止',async()=>{
+  for(const stale of [false,true]){
+    const {server,pick,run,names,removed}=otherFixture()
+    const original=server.transport.deleteSelectedSnapshot
+    let count=0
+    server.transport.deleteSelectedSnapshot=async req=>{
+      if(!stale)await original(req)
+      server.files.get(names[1]).etag='"replacement"'
+    }
+    await assert.rejects(run(await pick([0,1]),{progress:n=>{count=n}}))
+    assert.equal(count,stale?0:1)
+    assert.equal(removed.length,count)
+    assert.ok(server.files.has(names[1]))
+  }
+})
+// 目录属性可能分多个状态块返回。遇到两个成功但冲突的版本要停止清理。
+test('WebDAV 忽略失败属性占位，拒绝冲突版本',async()=>{
+  const {storage,server}=await historyFixture(),list=server.transport.directory
+  for(const code of [404,200]){
+    server.transport.directory=async()=>({xml:(await list()).xml.replaceAll('<d:propstat>',
+      '<d:propstat><d:prop><d:getetag>"stale"</d:getetag></d:prop><d:status>HTTP/1.1 '+code+' status</d:status></d:propstat><d:propstat><d:status>HTTP/1.1 200 OK</d:status>')})
+    const plan=historyPlan(await webDavList(config),config,storage)
+    assert.equal(plan.safe,code===404)
+    assert.equal(plan.remove.length,code===404?4:0)
+  }
+})
+// 真实上传路径覆盖自动清理开关、目录不带引号和回读仍带引号的组合。
+test('自动上传后只在明确开启时使用原始强版本清理',async()=>{
+  for(const autoPrune of [false,true]){
+    const value={...config,autoPrune}, {storage}=environment(),server=dav()
+    storage.setItem('uta-webdav-v1',JSON.stringify({...value,password:undefined}))
+    const list=server.transport.directory
+    server.transport.directory=async()=>({xml:(await list()).xml.replaceAll('&quot;','')})
+    for(let i=0;i<2;i++){
+      sync.queueCloudEdit(value,storage)
+      const result=await syncClient(value,async()=>backup([song('local-test-'+i)]),{automatic:true})
+      assert.ok(result.uploaded)
+      // 使测试不依赖午夜跨天，也避免随机同毫秒排序。
+      server.files.get(result.uploaded).modified=new Date(Date.now()-40*server.day).toUTCString()
+    }
+    assert.equal(deletes(server).length,autoPrune?1:0)
+    if(autoPrune)assert.equal(deletes(server)[0].ifMatch,'"strong"')
+  }
+})
+// 用完整同步流程覆盖目录格式与回读不一致的情况，模拟服务不会访问真实云盘。
+test('目录省略引号时以已回读的强版本做条件清理，仍保留其他来源',async()=>{
+  const {storage,server,others}=await historyFixture()
+  const list=server.transport.directory
+  server.transport.directory=async()=>({xml:(await list()).xml.replaceAll('&quot;','')})
+  const files=await webDavList(config),plan=historyPlan(files,config,storage)
+  assert.equal(plan.verified.length,5)
+  assert.match(plan.versionInfo,/目录：无引号.*上传回读：强版本/)
+  assert.doesNotMatch(plan.versionInfo,/\.uta-backup|https:|synthetic/)
+  assert.equal(await cleanHistory(config,()=>true,plan.remove),4)
+  assert.deepEqual(deletes(server).map(d=>d.ifMatch),['"35"','"36"','"37"','"38"'])
+  for(const name of others)assert.ok(server.files.has(name))
+})
+for(const [tag,reason] of [['',/目录.*未提供/],['W/"weak"',/目录.*弱/],['bare',/回读.*格式/]])test('清理暂停仍确认上传并记录原因 '+tag,async()=>{
+  const {storage}=environment(),server=dav()
+  server.state.tag=tag
+  sync.queueCloudEdit(config,storage)
+  const result=await syncClient(config,async()=>backup(),{automatic:true})
+  assert.ok(result.uploaded)
+  assert.match(result.message,reason)
+  const state=sync.readSyncState(config)
+  assert.equal(state.outcome,'success')
+  assert.match(state.log[0].message,reason)
+  assert.equal(deletes(server).length,0)
+})
+test('只读复核找回缺失强版本，不触发上传或删除，保留本机标记',async()=>{
+  const {storage,server}=await historyFixture()
+  const files=await webDavList(config),name=historyPlan(files,config,storage).latest.name
+  remember(config,storage,name,{...receipts(config,storage)[name],etag:'',pinned:true})
+  const plan=historyPlan(files,config,storage)
+  assert.equal(plan.safe,false)
+  assert.equal(plan.recheck.length,1)
+  const result=await recheckHistory(config,plan.recheck)
+  assert.equal(result.count,1)
+  assert.equal(historyPlan(result.files,config,storage).safe,true)
+  assert.equal(receipts(config,storage)[name].pinned,true)
+  assert.equal(puts(server).length+deletes(server).length,0)
+})
+// 模拟复核的最后一份断网，确认前面已读的记录不会被部分授权。
+test('复核五份中途失败保留整批原回执',async()=>{
+  const {storage,server}=await historyFixture()
+  const files=await webDavList(config)
+  for(const f of historyPlan(files,config,storage).verified){
+    remember(config,storage,f.name,{...receipts(config,storage)[f.name],etag:''})
+  }
+  const {recheck}=historyPlan(files,config,storage),before=receipts(config,storage)
+  assert.equal(recheck.length,5)
+  const get=server.transport.download
+  server.transport.download=opts=>{
+    if(opts.name===recheck[4].name)throw Error('offline')
+    return get(opts)
+  }
+  await assert.rejects(recheckHistory(config,recheck),/offline/)
+  assert.deepEqual(receipts(config,storage),before)
+  assert.equal(puts(server).length+deletes(server).length,0)
+})
+for(const failure of ['sha','changed','weak','missing','different'])test('复核拒绝授权 '+failure,async()=>{
+  const {storage,server}=await historyFixture()
+  const files=await webDavList(config),name=historyPlan(files,config,storage).latest.name
+  const old={...receipts(config,storage)[name],etag:''}
+  remember(config,storage,name,old)
+  const {recheck}=historyPlan(files,config,storage)
+  if(failure==='sha')server.state.readFailure='sha'
+  if(failure==='missing')remember(config,storage,name,null)
+  const get=server.transport.download
+  server.transport.download=async opts=>{
+    const res=await get(opts)
+    if(failure==='changed')server.files.get(name).etag='"other"'
+    if(failure==='weak')res.etag='W/"weak"'
+    if(failure==='different')res.etag='"different"'
+    return res
+  }
+  await assert.rejects(recheckHistory(config,recheck))
+  assert.equal(receipts(config,storage)[name]?.etag,failure==='missing'?undefined:'')
+  assert.equal(puts(server).length+deletes(server).length,0)
+})
 for(const failure of ['412 Precondition Failed','offline'])test(`条件清理第二次 DELETE ${failure}：立即停批，刷新保留未删回执`,async()=>{
   const {storage,server,others}=await historyFixture()
   server.state.deleteFailure=failure
@@ -312,6 +729,59 @@ for(const failure of ['412 Precondition Failed','offline'])test(`条件清理第
 })
 
 // 中文说明：以下用真实 IndexedDB 业务入口与真实二进制快照做新增/整份恢复；模拟层只负责事务与故障。
+// 对比同一套资料的 v3 和精简快照，不用真实歌词、图片或音频。封面各 80 KiB。
+test('S4 22 首合成歌曲仅进度变化时不重复发送图像和歌词',async()=>{
+  const {data,settings,server,run}=compactFixture()
+  const {createHash}=await import('node:crypto')
+  data.state.artworkOverrides={}
+  data.songs=Array.from({length:22},(_,i)=>{
+    const item=song('local-example-'+i)
+    item.artworkUrl='data:image/jpeg;base64,'+Buffer.alloc(80*1024,i+1).toString('base64')
+    item.lines=Array.from({length:50},(_,id)=>({id,start:id*4,text:'サンプル'+i+'-'+id,translation:'模拟数据'+id}))
+    data.state.annotations[item.id]=item.lines.map(({id})=>({id,tokens:Array.from({length:8},(_,index)=>({
+      index,surface:'字',reading:'じ',dictionary_form:'字',part_of_speech:'名詞'
+    }))}))
+    data.state.sentenceExplanations[item.id]=Object.fromEntries(item.lines.map(({id,text})=>[id,{text,explanation:{
+      meaning:createHash('sha256').update(text).digest('hex'),grammar:['模拟说明'],vocabulary:[]
+    }}]))
+    return item
+  })
+  const baseline=snapshot(data).size
+  const first=await run(),n=puts(server).length
+  data.state.progress.learnedBySong[data.songs[0].id]=[0]
+  const next=await run()
+  assert.equal(puts(server).length,n+1)
+  assert.ok(next.transfer.uploadedBytes<baseline/5)
+  assert.equal((await inspectCloudBackup(await webDavDownload(settings,next.uploaded))).manifest.songs.length,22)
+  console.log('S4 模拟字节数',JSON.stringify({baseline,first:first.transfer.uploadedBytes,progress:next.transfer.uploadedBytes}))
+})
+for(const mode of ['add','replace'])test('S4 实际恢复入口保留同步语义 '+mode,async()=>{
+  const f=await recoveryFixture(),cfg={...config,compact:true}
+  f.data.state.sentenceExplanations[f.remote.id]={0:{text:'示例',explanation:{meaning:'测试',grammar:[],vocabulary:[]}}}
+  await webDavUpload(cfg,f.data,'UTA4-synthetic.uta-backup')
+  const inspection=await inspectCloudBackup(await webDavDownload(cfg,'UTA4-synthetic.uta-backup'))
+  await restoreWithRecovery(inspection,{mode,androidRecovery:true})
+  const ids=(await loadLocalSongs()).map(s=>s.id)
+  assert.ok(ids.includes(f.remote.id))
+  assert.equal(ids.includes(f.old.id),mode==='add')
+  assert.deepEqual(await listSongTrash(),f.trash)
+  assert.equal(JSON.parse(localStorage.getItem('uta-study-stats-v1')).totalMs,mode==='add'?15000:60000)
+  assert.equal(await journal(),undefined)
+})
+test('S4 保留音频引用和来源，更新封面不重传已有音频',async()=>{
+  const {data,settings,server,run}=compactFixture()
+  Object.assign(data.songs[0],{lyricsOnly:false,audioBlob:new Blob(['placeholder'],{type:'audio/mpeg'}),audioName:'demo.mp3'})
+  await run()
+  data.songs[0].artworkUrl='data:image/jpeg;base64,YWJj'
+  const result=await run()
+  const inspection=await inspectCloudBackup(await webDavDownload(settings,result.uploaded))
+  const loaded=inspection.manifest.songs[0]
+  assert.equal(loaded.cloudAudio.origin,settings.url)
+  assert.equal(loaded.cloudPending,true)
+  assert.equal(loaded.cloudAudio.sha256,await sha(data.songs[0].audioBlob))
+  assert.equal(loaded.artworkUrl,data.songs[0].artworkUrl)
+  assert.equal(puts(server).filter(x=>x.name.startsWith('_uta-audio-')).length,1)
+})
 async function recoveryFixture(){
   const env=environment(),server=dav(),old=song('local-original'),remote=song('local-remote'),trashed=song('local-trash')
   // 中文说明：学习统计随真实恢复点保存，失败重启后必须逐字还原本机值。

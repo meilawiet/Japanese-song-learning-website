@@ -6,6 +6,44 @@ export const JAPANESE_LEVELS = [
 export const validJapaneseLevel = value => JAPANESE_LEVELS.some(level=>level.id===value)
 export const normalizeJapaneseLevel = value => validJapaneseLevel(value) ? value : 'beginner'
 export const japaneseLevelLabel = value => JAPANESE_LEVELS.find(level=>level.id===normalizeJapaneseLevel(value)).label
+
+// 学习偏好引导完成标记：只记录是否完成过，不再与安装版本名比较，升级任何版本都不重复弹出。
+export const LEARNING_ONBOARDING_DONE_KEY = 'uta-learning-onboarding-done'
+// 旧版按安装版本名记录完成状态，仅读取用于兼容历史已完成用户。
+export const LEGACY_LEARNING_ONBOARDING_VERSION_KEY = 'uta-learning-onboarding-version'
+function readOnboardingStorage(storage, key) {
+  try { return storage?.getItem?.(key) ?? null } catch { return null }
+}
+function hasLegacyOnboardingVersion(raw) {
+  if (raw == null || raw === '') return false
+  try {
+    const parsed = JSON.parse(raw)
+    // 仅非空字符串视为旧版本标记；null、false、0、{}、[]、"" 等 JSON 字面量均视为无旧标记。
+    return typeof parsed === 'string' && parsed.trim() !== ''
+  } catch {
+    // 旧键内容损坏时仍视为非首次安装，不因解析失败再次弹出。
+    return raw.trim() !== ''
+  }
+}
+export function shouldShowLearningOnboarding(storage, profile) {
+  const done = readOnboardingStorage(storage, LEARNING_ONBOARDING_DONE_KEY)
+  if (done === 'true') return false
+  if (done != null) {
+    try { if (JSON.parse(done) === true) return false } catch {}
+  }
+  if (hasLegacyOnboardingVersion(readOnboardingStorage(storage, LEGACY_LEARNING_ONBOARDING_VERSION_KEY))) return false
+  if (profile?.japaneseLevelPrompted === true || validJapaneseLevel(profile?.japaneseLevel)) return false
+  return true
+}
+export function markLearningOnboardingDone(storage) {
+  try {
+    storage.setItem(LEARNING_ONBOARDING_DONE_KEY, 'true')
+    return true
+  } catch {
+    return false
+  }
+}
+
 // 旧等级文案保留对照：此前主要调节详略，没有约束日常迁移与诗性解读。
 // const instructions = {
 //   beginner:'学习者没学过日语。用简明中文先讲整句意思，再拆解必要词语、助词和词序；语法术语第一次出现要解释含义。给关键日语表达可靠的假名读音，不假设认识五十音；不能确定的唱法明确保留不确定性。不要用生僻日语解释日语。',

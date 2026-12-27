@@ -68,11 +68,12 @@ import FeedbackInvite from './components/FeedbackInvite'
 import SentenceAnalysis from './components/SentenceAnalysis'
 import SentenceDeleteDialog from './components/SentenceDeleteDialog'
 import JapaneseLevelOnboarding from './components/JapaneseLevelOnboarding'
-// 原先从个人资料中的询问标记决定是否展示，现按本机安装版本单独记录。
+// 原先从个人资料中的询问标记决定是否展示，后按本机安装版本单独记录；升级版本名会重复弹窗。
 // import {readLocalProfile,readJapaneseLevel} from './lib/localProfile'
 // import {validJapaneseLevel} from './lib/japaneseLevel'
 import {readLocalProfile,readJapaneseLevel,saveLocalProfile} from './lib/localProfile'
-import {version as bundledVersion} from '../package.json'
+// 学习偏好引导改为一次性完成标记，兼容旧版本标记和个人资料询问标记。
+import {shouldShowLearningOnboarding,markLearningOnboardingDone} from './lib/japaneseLevel'
 import {currentSentenceEntry,visibleSentenceEntry,sentenceEntry,removeSentenceEntries,SentenceTaskGate,sentenceSongFingerprint,earlierSentenceExpressions,sentenceLyricContext} from './lib/sentenceAnalysis'
 import {collectAnkiEntries} from './lib/ankiCard'
 import {RECENT_SONGS_KEY,normalizeRecentSongIdsForCloud,readRecentSongIds,rememberRecentSong,removeRecentSong,saveRecentSongIds} from './lib/recentSongs'
@@ -222,28 +223,21 @@ export default function App() {
       return false
     }
   }
-  // 原版只询问尚未设置过等级的用户。
+  // 原版只询问尚未设置过等级的用户，后按版本号每次升级重新询问。
   // const [needsJapaneseLevel,setNeedsJapaneseLevel]=useState(()=>{const profile=readLocalProfile();return !validJapaneseLevel(profile.japaneseLevel)&&profile.japaneseLevelPrompted!==true})
-  const [learningOnboarding,setLearningOnboarding]=useState(IS_ANDROID_APP ? null : false)
-  const needsLearningOnboarding=learningOnboarding!==false
-  useEffect(()=>{
-    if(!IS_ANDROID_APP)return
-    let active=true
-    function checkVersion(version){
-      if(!active)return
-      // 只比较已安装的版本名。查不到原生版本时使用构建版本，离线同样可用。
-      setLearningOnboarding(loadLocal('uta-learning-onboarding-version',null)===version ? false : version)
-    }
-    CapacitorApp.getInfo().then(info=>checkVersion(info.version||bundledVersion),()=>checkVersion(bundledVersion))
-    return()=>{active=false}
-  },[])
+  // 原启动时用 CapacitorApp.getInfo() 读取版本名并与本机版本比较：
+  // setLearningOnboarding(loadLocal('uta-learning-onboarding-version',null)===version ? false : version)
+  // 现在只在首次使用时展示；设置或关闭一次后升级任何版本都不再弹出。
+  const [learningOnboarding,setLearningOnboarding]=useState(()=>IS_ANDROID_APP&&shouldShowLearningOnboarding(localStorage,readLocalProfile()))
+  const needsLearningOnboarding=learningOnboarding
   async function completeLearningOnboarding(selection){
     if(selection){
       await saveLocalProfile({...readLocalProfile(),japaneseLevel:selection.level,japaneseLevelPrompted:true})
       if(!changeTeachingMode(selection.mode))throw new Error('无法保存讲解模式')
     }
-    // 保存失败时不写完成标记，允许在引导内重试。
-    localStorage.setItem('uta-learning-onboarding-version',JSON.stringify(learningOnboarding))
+    // 保存失败时不写完成标记，允许在引导内重试；保存或跳过成功后写入一次性完成标记。
+    // 原写入当前安装版本名：localStorage.setItem('uta-learning-onboarding-version',JSON.stringify(learningOnboarding))
+    if(!markLearningOnboardingDone(localStorage))throw new Error('无法保存学习偏好完成状态')
     setLearningOnboarding(false)
   }
   useEffect(()=>{
@@ -899,7 +893,7 @@ export default function App() {
   useEffect(() => {
     if (!unifiedStudy) return undefined
     const follow = () => {
-      // 展开解析已暂停；用户手动继续后恢复跟随，不因解析仍展开而卡住滚动。
+      // 展开解析不再暂停，歌词仍按原播放进度跟随。
       // 原条件只判断播放/弹窗；现在手动滑动及最后滚动后的5秒内也不居中。
       // if (!study.playing || document.body.style.overflow === 'hidden') return
       // 调试时由用户停留和选句，不因播放进度或调节按钮重新居中。
@@ -1145,7 +1139,7 @@ export default function App() {
   useEffect(() => { setDraftMeaning(wordMeaning) }, [meaningKey, wordMeaning])
 
   function stopLinePlayback() {
-    // 返回、编辑和解析统一暂停有声/静音进度。
+    // 返回、编辑等需要中断播放的操作统一暂停有声/静音进度。
     // 同时取消300毫秒内尚未确认的整句点击，耳机断开或返回后不得延迟启动。
     lyricTapRef.current?.cancel()
     study.transport.pause()
@@ -1780,7 +1774,8 @@ export default function App() {
     if(unifiedStudy&&study.transport.inRange(line.id))return
     const songId=activeSong.id
     if(sentenceExplanationOpen?.songId===songId&&sentenceExplanationOpen.line.id===line.id){setSentenceExplanationOpen(null);return}
-    if(IS_ANDROID_APP)stopLinePlayback()
+    // 查看或首次生成本句解析只更新解析卡片，保留逐句、跟唱和循环跟读的播放状态。
+    // if(IS_ANDROID_APP)stopLinePlayback()
     const cached=sentenceExplanationsBySong[songId]?.[line.id]
     // 旧解析仍可查看及删除，但明确标注未验证/旧等级，不自动付费替换。
     if(visibleSentenceEntry(cached,line,activeLanguage)){

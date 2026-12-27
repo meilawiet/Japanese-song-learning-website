@@ -168,3 +168,11 @@
 .dav-summary small,.dav-page>.dav-options small,.dav-preview small,.dav-preview p{font-size:calc(13px * var(--ref-font-scale,1))}
 .dav-preview button:not(.dav-primary),.dav-preview summary{font-size:calc(13px * var(--ref-font-scale,1))}
 .dav-summary button.dav-primary,.dav-preview .dav-primary{border-radius:15px}
+
+/* 他端删除独立于本机轮换，核对之前不显示危险操作颜色。 */
+.dav-sheet .dav-other-entry{min-height:54px;flex-wrap:wrap;gap:6px}
+.dav-other select{display:block;width:100%;min-height:46px;border:1px solid var(--ref-line);border-radius:12px;padding:0 10px;background:var(--ref-surface);color:inherit;font:inherit}
+.dav-other-item{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--ref-line)}
+.dav-other-item input{width:22px;height:22px;accent-color:var(--ref-accent);flex:none}
+.dav-sheet .dav-other .dav-actions button{margin:0;min-height:46px;flex:1}
+:root.uta-refined .dav-page .dav-other button.dav-permanent{background:#ac2437;color:white;border-radius:14px}

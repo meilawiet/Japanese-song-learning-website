@@ -25,7 +25,14 @@ export function createCloudBackup(core,extras,avatar=null) {
   return new Blob([signature,length,metadata,core,...(avatar?[avatar]:[])],{type:'application/octet-stream'})
 }
 export async function inspectCloudBackup(file) {
+  // S4 附件已按摘要还原，复用 v3 全部校验。回执仍针对实际网络字节。
+  if(file.expanded instanceof Blob){
+    file.expanded.webDavOrigin=file.webDavOrigin
+    const result=await inspectCloudBackup(file.expanded)
+    return {...result,cloudFile:file}
+  }
   const prefix=new Uint8Array(await file.slice(0,signature.length+4).arrayBuffer())
+  if(prefix[0]===31&&prefix[1]===139)throw Error('精简快照需配合云端附件，请从云同步的历史备份打开。')
   if(!signature.every((byte,index)=>prefix[index]===byte)) return inspectLearningBackup(file)
   if(prefix.length!==signature.length+4) throw new Error('云备份已损坏。')
   const size=new DataView(prefix.buffer).getUint32(signature.length,true),start=signature.length+4+size

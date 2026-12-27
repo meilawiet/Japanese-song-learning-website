@@ -206,13 +206,56 @@ test('WebDAV 名称不绑定服务商，连接设置共享主题和敏感内容�
   assert.match(fields,/type="password"/)
 })
 
+// 自动清理暂停不能掩盖上传成功，也不能因存在复核候选就展示删除按钮。
+test('自动清理暂停在云同步首页显示，备份管理只提供复核与预览',()=>{
+  const f={name:'UTA-test.uta-backup',size:100,modified:'2026-12-24'}
+  const plan={devices:[],total:100,remove:[],verified:[],reason:'上传回读未提供版本号',unverified:1,recheck:[f]}
+  const config={url:'https://example.org/',username:'x',password:'test',autoPrune:true}
+  const props={files:[f],config,connected:true,ready:true,plan,state:{outcome:'success',lastCheck:100}}
+  const html=render(h(Cloud,props)),history=render(h(History,props))
+  assert.match(html,/上次同步成功/)
+  assert.match(html,/自动清理暂停，上传回读未提供版本号/)
+  assert.match(history,/复核本机备份/)
+  assert.match(history,/下载并预览/)
+//   assert.doesNotMatch(history,/清理历史备份/)
+  // 清理入口常驻，暂停时不可点击。
+  assert.match(history,/<button[^>]*disabled[^>]*>清理历史备份/)
+  assert.doesNotMatch(render(h(Cloud,{...props,config:{...config,autoPrune:false}})),/自动清理暂停/)
+})
+// 小文件按 KB 展示，统计一次附件字节，不将其算成第二份备份。
+test('S4 连接设置提示兼容性，历史备份区分精简快照和共享附件',()=>{
+  const files=[{name:'UTA4-example.uta-backup',size:5500,modified:'2026-12-24'}]
+  files.assets=new Map([['_uta-cover-'+'1'.repeat(64)+'.bin',{size:81920}]])
+  const plan={devices:[],total:5500,remove:[],verified:[]}
+  const html=render(h(History,{files,config:{},connected:true,plan}))
+  assert.match(html,/精简快照 6 KB/)
+  assert.match(html,/封面 80 KB/)
+  assert.match(html,/快照与附件共 86 KB/)
+  assert.match(render(h(Panel)),/精简备份/)
+})
 // S3 管理不影响原来的手动预览，每份快照是否可保留由本机回执决定。
+// 显示当前模式与最近一批实际结果，避免将上传成功误认为清理成功。
+test('坚果云兼容模式与最近清理记录对同一账号可见',()=>{
+  const config={url:'https://dav.jianguoyun.com/dav/uta/',username:'demo',nutstorePrune:true,autoPrune:true}
+  const plan={owner:'',devices:[],total:0,bytes:0,remove:[],pinned:new Set(),verified:[]}
+  // 有历史文件时才显示备份管理。
+  const html=render(h(History,{files:[{name:'UTA-test.uta-backup',size:123,modified:'2026-12-24'}],config,connected:true,ready:true,plan,state:{lastPrune:{time:1,note:'已清理 2 份历史备份'}}}))
+  for(const label of ['坚果云兼容清理','上次清理','已清理 2 份历史备份','保留最近 10 份'])assert.ok(html.includes(label),label)
+})
+// 保留目标与本次删除数分开显示，避免误读为只删十份。
+test('备份管理一次预览全部积压，并展示默认坚果云模式',()=>{
+  const files=Array.from({length:30},(_,i)=>({name:'UTA-'+i+'.uta-backup',size:100,modified:'2026-12-24'}))
+  const plan={devices:[],total:3000,bytes:2000,remove:files.slice(10),pinned:new Set(),verified:files}
+  const html=render(h(History,{files,config:{url:'https://dav.jianguoyun.com/dav/x/'},connected:true,ready:true,plan}))
+  for(const label of ['坚果云兼容清理','清理历史备份 · 20 份','保留本机 10 份'])assert.ok(html.includes(label),label)
+})
 test('S3 快照展示本机来源、容量、保留和清理入口',()=>{
   const owner='a'+'1'.repeat(32)
   const f={name:'UTA-2026-12-16T01-00-00-000Z-'+owner+'-11111111.uta-backup',size:1048576,modified:'2026-12-16'}
   const plan={owner,devices:[],total:f.size,bytes:f.size,remove:[f],pinned:new Set(),verified:[f]}
   const html=render(h(History,{files:[f],config:{url:'https://example.org/',username:'x',password:'test'},connected:true,ready:true,plan}))
-  for(const label of ['备份管理','本机','保留最近 5 份','清理历史备份','下载并预览'])assert.ok(html.includes(label),label)
+//   for(const label of ['备份管理','本机','保留最近 5 份','清理历史备份','下载并预览'])assert.ok(html.includes(label),label)
+  for(const label of ['备份管理','本机','保留最近 10 份','清理历史备份','下载并预览'])assert.ok(html.includes(label),label)
   assert.match(render(h(Panel)),/上传后自动清理/)
 })
 

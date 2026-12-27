@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {JAPANESE_LEVELS} from '../lib/japaneseLevel'
 import useModalScrollLock from '../lib/useModalScrollLock'
 
-// 新版首次打开时在首页展示；等其他弹窗关闭后再引导设置。
+// 首次使用时在首页展示；等其他弹窗关闭后再引导设置。
 export default function JapaneseLevelOnboarding({enabled,japaneseLevel,teachingMode,onComplete}) {
   const [visible,setVisible]=useState(false)
   useEffect(()=>{

@@ -294,3 +294,50 @@ test('旧版待核对零首在升级后自动消除，查看变更不会上传�
   assert.ok(uploaded.uploaded)
   assert.equal(state().pending,null)
 })
+
+// 扫描和导入共享身份规则。强证据同曲自动跳过，待核对数只包含新歌及未决冲突。
+test('异号同曲略过，旧版待核对重检后继续上传，保留本机记录',async()=>{
+  const {files,local,run,opts,state,sent,received}=setup()
+  const original={...song,lyricsOnly:true,lines:[{id:0,text:'合成原文'}]}
+  local.songs=[original]
+  files.push(file('pc'))
+  const pending=(await run({reviewOnly:true})).pending
+  const {identityChecked,...legacy}=pending
+  recordSync(opts.config,{pending:legacy},'legacy',opts.storage)
+  const remote={...original,id:'pc-copy',title:'ＡLPHA ',lines:[{id:9,text:'合成原文'}]}
+  const inspect=async()=>({cloudCatalog:true,manifest:{songs:[remote]}})
+  await run({automatic:true,inspect})
+  assert.equal(state().pending,null)
+  assert.equal(sent.length,1)
+  assert.deepEqual(local.state.progress,{a:[1]})
+  assert.deepEqual(local.songs,[original])
+  await run({automatic:true,inspect})
+  assert.deepEqual(received,['pc','pc'])
+})
+test('同名歌词不同或多候选需核对，唯一同曲不挤占新歌名额',async()=>{
+  const known={...song,lyricsOnly:true,lines:[{text:'one'}]}
+  for(const ambiguous of [true,false]){
+    const {files,local,run}=setup()
+    local.songs=ambiguous?[known,{...known,id:'dup'}]:[known]
+    files.push(file('pc'))
+    const songs=[{...known,id:'match'},{...known,id:'unclear',lines:[{text:'two'}]},{...known,id:'new',title:'New'}]
+    const result=await run({inspect:async()=>({cloudCatalog:true,manifest:{songs}})})
+    assert.deepEqual(result.diff.similar,ambiguous?['match','unclear']:['unclear'])
+    assert.deepEqual(result.diff.added.map(s=>s.id),[...result.diff.similar,'new'])
+  }
+})
+test('同一音频不同编号按摘要略过，摘要失败不确认，同编号音频冲突需核对',async()=>{
+  const {files,local,run,sent}=setup()
+  local.songs=[{...song,audioBlob:new Blob(['test'])}]
+  files.push(file('pc'))
+  const remote={...song,id:'b',title:'renamed',cloudAudio:{size:4,sha256:'a'.repeat(64)}}
+  const inspect=async()=>({cloudCatalog:true,manifest:{songs:[remote]}})
+  await assert.rejects(run({inspect,digestAudio:async()=>{throw Error('digest')}}),/digest/)
+  assert.equal(sent.length,0)
+  await run({inspect,digestAudio:async()=>'a'.repeat(64)})
+  assert.equal(sent.length,1)
+  files.push(file('pc2',3))
+  remote.id='a'
+  const result=await run({inspect,digestAudio:async()=>'b'.repeat(64)})
+  assert.deepEqual(result.diff.similar,['a'])
+})

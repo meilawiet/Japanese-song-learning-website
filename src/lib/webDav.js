@@ -4,6 +4,13 @@ import { registerPlugin } from '@capacitor/core'
 import { DEFAULT_SYNC_SECONDS,syncSeconds } from './webDavSchedule.js'
 import {createLearningBackup} from './learningBackup.js'
 import {createCloudBackup} from './cloudBackup.js'
+// 精简格式仅作用于 WebDAV，离线导出的完整备份不变。
+// import {compactAsset,compactName,packCompact,expandCompact} from './cloudCompact.js'
+import {compactEnabled,compactAsset,compactName,packCompact,expandCompact} from './cloudCompact.js'
+// import {sameVersion} from './cloudHistory.js'
+// import {sameVersion,bareMatch} from './cloudHistory.js'
+// import {sameVersion,bareMatch,compatible} from './cloudHistory.js'
+import {sameVersion,bareMatch,compatible,externalSnapshot} from './cloudHistory.js'
 // 旧整曲附件：import {createCloudSongAsset,cloudSongDescriptor} from './cloudSongBackup.js'
 import {createCloudAudioAsset,cloudSongDescriptor,validCloudAudio,CLOUD_CATALOG_VERSION} from './cloudSongBackup.js'
 // 原凭据桥仅供 WebDAV，恢复点复用同一原生插件的独立槽。
@@ -30,22 +37,62 @@ export async function saveWebDavSettings(value){
   await credentials.save({slot:'webdav',value:password})
   localStorage.setItem(KEY,JSON.stringify(safe))
   localStorage.setItem('uta-webdav-last-check',String(Date.now()))
-  if(previous.url!==safe.url||previous.username!==safe.username||!!previous.includeKey!==!!safe.includeKey)markCloudDirty()
+  // if(previous.url!==safe.url||previous.username!==safe.username||!!previous.includeKey!==!!safe.includeKey)markCloudDirty()
+  // 用户切换备份格式后，下一轮需要实际生成相应格式的快照。
+  if(previous.url!==safe.url||previous.username!==safe.username||!!previous.includeKey!==!!safe.includeKey||
+//     (previous.compact===true)!==(safe.compact===true))markCloudDirty()
+    compactEnabled(previous)!==compactEnabled(safe))markCloudDirty()
   window.dispatchEvent(new Event('uta:webdav-settings'))
+}
+// 多个 propstat 中失败的占位属性不能覆盖成功值。重复且互相冲突的值按缺失处理。
+function directoryFields(item){
+  const elements=(node,tag)=>Array.from(node.getElementsByTagNameNS('*',tag))
+  const blocks=elements(item,'propstat')
+  const sources=blocks.length?blocks.filter(block=>{
+    const status=elements(block,'status')[0]
+    return !status||/^HTTP\/\S+\s+200(?:\s|$)/i.test(status.textContent.trim())
+  }):[item]
+  return tag=>{
+    const values=new Set(sources.flatMap(source=>elements(source,tag).map(node=>node.textContent.trim())))
+    return values.size===1?[...values][0]:''
+  }
 }
 export function parseWebDavList(xml,base) {
   const doc=new DOMParser().parseFromString(xml,'application/xml');if(doc.querySelector('parsererror'))throw new Error('云目录返回内容无效。')
   // 代理错误页和空响应不能当成空目录触发上传。
   if(doc.documentElement.localName!=='multistatus'||!doc.getElementsByTagNameNS('*','response').length)throw Error('WebDAV 目录响应不完整。')
   const root=new URL(base.endsWith('/')?base:base+'/')
-  return [...doc.getElementsByTagNameNS('*','response')].flatMap(item=>{
+  // return [...doc.getElementsByTagNameNS('*','response')].flatMap(item=>{
+  // 收集附件的容量和版本，但从不把附件放入快照队列或清理集合。
+  const assets=new Map()
+  const files=Array.from(doc.getElementsByTagNameNS('*','response')).flatMap(item=>{
     const href=item.getElementsByTagNameNS('*','href')[0]?.textContent;let url;try{url=new URL(href,root)}catch{return []}
     if(url.origin!==root.origin||!url.pathname.startsWith(root.pathname))return []
-    const name=decodeURIComponent(url.pathname.slice(root.pathname.length));if(!/^UTA-[A-Za-z0-9_.-]+\.uta-backup$/.test(name))return []
+    // const name=decodeURIComponent(url.pathname.slice(root.pathname.length));if(!/^UTA-[A-Za-z0-9_.-]+\.uta-backup$/.test(name))return []
+    const name=decodeURIComponent(url.pathname.slice(root.pathname.length))
+    if(compactAsset.test(name)||/^_uta-audio-[a-f0-9]{64}\.bin$/.test(name)){
+      const field=directoryFields(item),size=Number(field('getcontentlength'))
+      assets.set(name,assets.has(name)?null:{size:Number.isSafeInteger(size)&&size>0?size:0,etag:field('getetag')})
+      return []
+    }
+    if(!/^UTA4?-[A-Za-z0-9_.-]+\.uta-backup$/.test(name))return []
     // 旧返回仅有 name、size、modified；缺少强版本号的服务只允许备份与预览。
-    const etag=item.getElementsByTagNameNS('*','getetag')[0]?.textContent?.trim()||''
-    return [{name,etag,size:Number(item.getElementsByTagNameNS('*','getcontentlength')[0]?.textContent)||0,modified:item.getElementsByTagNameNS('*','getlastmodified')[0]?.textContent||''}]
+    // const etag=item.getElementsByTagNameNS('*','getetag')[0]?.textContent?.trim()||''
+    // return [{name,etag,size:Number(item.getElementsByTagNameNS('*','getcontentlength')[0]?.textContent)||0,modified:item.getElementsByTagNameNS('*','getlastmodified')[0]?.textContent||''}]
+    // 禁止把 WebDAV 集合当成单个快照。
+    if(item.getElementsByTagNameNS('*','collection').length)return []
+    const field=directoryFields(item)
+    return [{name,etag:field('getetag'),size:Number(field('getcontentlength'))||0,modified:field('getlastmodified')}]
   }).sort((a,b)=>b.name.localeCompare(a.name))
+  // 非枚举附加信息不写入同步游标，也不影响旧数组遍历和序列化。
+  Object.defineProperty(files,'assets',{value:assets})
+  return files
+}
+// 一次目录查询覆盖整个曲库，避免为每张封面单独查询。传输测试替身可只提供 stat。
+async function assetIndex(config,transport){
+  if(!transport.directory)return new Map()
+  const {xml}=await transport.directory({config,list:true,create:false})
+  return parseWebDavList(xml,config.url).assets
 }
 // 自动打开云端列表仅读取，不创建目录。原 export async function webDavList(config) {const value=validateWebDav(config),result=await native.directory({config:value,list:true,create:true});return parseWebDavList(result.xml,value.url)}
 export async function webDavList(config,create=true) {const value=validateWebDav(config),result=await native.directory({config:value,list:true,create});return parseWebDavList(result.xml,value.url)}
@@ -76,7 +123,11 @@ export async function digestCloudAudio(blob,transport=native){
 export async function webDavUpload(config,backup,name,progress=()=>{},transport=native,verification=null){
   const value=validateWebDav(config),started=Date.now()
   if(!backup||backup instanceof Blob||!Array.isArray(backup.songs)||backup.songs.length>1000)throw new Error('请从当前版本重新生成云备份。')
-  const core=createLearningBackup([],backup.state),descriptors=[]
+  // const core=createLearningBackup([],backup.state),descriptors=[]
+  // 文件名前缀是传输格式标志。未明确开启时继续生成 v3。
+  const compact=value.compact===true
+  if(compact!==compactName(name))throw Error('备份文件名与所选格式不一致。')
+  const core=compact?null:createLearningBackup([],backup.state),descriptors=[]
   let uploadedBytes=0,reusedSongs=0,uploadedSongs=0,networkMs=0,serverConfirmMs=0,attempts=0
   const account=result=>{networkMs+=result.elapsedMs||0;serverConfirmMs+=result.confirmMs||0;attempts+=result.attempts||1}
   for(const [index,record] of backup.songs.entries()){
@@ -105,7 +156,29 @@ export async function webDavUpload(config,backup,name,progress=()=>{},transport=
     descriptors.push(cloudSongDescriptor(record,audio));report(1,{phase:'done'})
   }
   // 音频全部成功后才上传目录；失败不会生成引用缺失音频的新快照，也不会删除旧云文件。
-  const catalog=createCloudBackup(core,{...backup.extras,catalog:{version:CLOUD_CATALOG_VERSION,songs:descriptors}},backup.avatar)
+  // const catalog=createCloudBackup(core,{...backup.extras,catalog:{version:CLOUD_CATALOG_VERSION,songs:descriptors}},backup.avatar)
+  // 先上传缺失附件，所有操作仍用 If-None-Match:*。失败时旧快照和共享附件均不动。
+  let catalog
+  if(compact){
+    const packed=await packCompact(backup,descriptors)
+    const known=await assetIndex(value,transport)
+    for(const [asset,bytes] of packed.assets){
+      const existing=known.get(asset)
+      // 完整目录中没有的附件直接条件创建，避免大曲库首次上传逐图额外发 PROPFIND。
+      const info=existing?.size?{exists:true,size:existing.size}:
+        transport.directory&&!known.has(asset)?{exists:false}:await transport.stat({config:value,name:asset})
+      if(info.exists){
+        if(info.size!==bytes.size)throw Error('已有云端附件大小异常，未提交精简备份。')
+        continue
+      }
+      const part=await stageBlob(bytes,null,transport)
+      try{
+        account(await uploadStaged(value,part,asset,(_,event)=>progress(95,event),transport))
+        uploadedBytes+=bytes.size
+      }finally{await transport.release({id:part}).catch(()=>{})}
+    }
+    catalog=packed.file
+  }else catalog=createCloudBackup(core,{...backup.extras,catalog:{version:CLOUD_CATALOG_VERSION,songs:descriptors}},backup.avatar)
   const id=await stageBlob(catalog,(ratio,event)=>progress(Math.round((backup.songs.length+ratio*.1)/(backup.songs.length+1)*99),event),transport)
   // 原 try{account(await uploadStaged(...))} 直接发送，保持传输统计和释放逻辑。
   try{
@@ -113,7 +186,8 @@ export async function webDavUpload(config,backup,name,progress=()=>{},transport=
     account(await uploadStaged(value,id,name,(ratio,event)=>progress(Math.round((backup.songs.length+.1+ratio*.9)/(backup.songs.length+1)*99),event),transport));uploadedBytes+=catalog.size}finally{await transport.release({id}).catch(()=>{})}
   if(verification)await verification.confirm()
   // reusedSongs/uploadedSongs沿用统计键，界面明确它们现在统计的是音频附件。
-  const result={uploadedBytes,reusedSongs,uploadedSongs,elapsedMs:Date.now()-started,networkMs,serverConfirmMs,attempts}
+//   const result={uploadedBytes,reusedSongs,uploadedSongs,elapsedMs:Date.now()-started,networkMs,serverConfirmMs,attempts}
+  const result={snapshotBytes:catalog.size,uploadedBytes,reusedSongs,uploadedSongs,elapsedMs:Date.now()-started,networkMs,serverConfirmMs,attempts}
   // 手动和自动上传均在服务端确认后记录，切换账号或目录不复用时间。
   localStorage.setItem('uta-webdav-last-success',JSON.stringify({url:value.url,username:value.username,time:Date.now()}))
   localStorage.setItem('uta-webdav-last-transfer',JSON.stringify(result));progress(100,{phase:'done',...result});return result
@@ -159,16 +233,46 @@ export async function webDavUpload(config,backup,name,progress=()=>{},transport=
 //   localStorage.setItem('uta-webdav-last-transfer',JSON.stringify(result));progress(100,{phase:'done',...result});return result
 // }
 //
+// 同一账号与目录只在内存保留少量已校验的附件。目录强版本变化、缺失或不确定时重新下载。
+const assetCaches=new WeakMap()
+async function hydrateCompact(file,config,transport){
+  const index=await assetIndex(config,transport)
+  const scope=JSON.stringify([config.url,config.username])
+  let cache=assetCaches.get(transport)
+  if(cache?.scope!==scope){
+    cache={scope,items:new Map(),size:0}
+    assetCaches.set(transport,cache)
+  }
+  file.expanded=await expandCompact(file,async(name,ref)=>{
+    const entry=index.get(name),saved=cache.items.get(name)
+    if(entry?.size===ref.size&&saved&&sameVersion(entry.etag,saved.webDavTag))return saved
+    const bytes=await webDavDownload(config,name,undefined,{sha256:ref.sha256,expectedSize:ref.size},transport)
+    if(entry?.size===ref.size&&sameVersion(entry.etag,bytes.webDavTag)){
+      cache.size+=bytes.size-(saved?.size||0)
+      cache.items.set(name,bytes)
+      while(cache.size>24*1024*1024){
+        const first=cache.items.keys().next().value
+        cache.size-=cache.items.get(first).size
+        cache.items.delete(first)
+      }
+    }
+    return bytes
+  })
+}
 export async function webDavDownload(config,name,progress=()=>{},options={},transport=native) {
   // 原 const {id,size}=await transport.download(...)，S3 增加 GET 的强版本信息。
   const value=validateWebDav(config),{id,size,etag}=await transport.download({config:value,name}),parts=[]
   // 旧流程只拼接数据，不核对每块长度，桥接偏移异常时仍显示下载完成。
   // try {for(let offset=0;offset<size;offset+=256*1024){const {data}=await transport.read({id,offset});parts.push(Uint8Array.from(atob(data),c=>c.charCodeAt(0)));progress(Math.round(Math.min(offset+256*1024,size)/size*100))}return new Blob(parts,{type:'application/octet-stream'})}finally{await transport.release({id}).catch(()=>{})}
   try {
+    // 限制精简快照与附件在原生桥中进入 JS 的字节量。
+    if((compactName(name)&&size>33*1024*1024)||(options.expectedSize&&options.expectedSize!==size))
+      throw Error('精简备份或附件大小异常。')
     // 下载单曲前在原生文件上核对完整SHA-256，避免损坏或错误附件写入歌曲库。
     // 原来仅回读校验音频，快照校验失败同样拒绝继续。
     if(options.sha256&&(await transport.digest({id})).sha256!==options.sha256)throw Object.assign(
-      new Error(options.snapshot?'云备份校验失败，已保留历史备份。':'云歌曲校验失败，未保存，请重新上传该歌曲。'),
+      // new Error(options.snapshot?'云备份校验失败，已保留历史备份。':'云歌曲校验失败，未保存，请重新上传该歌曲。'),
+      new Error(options.snapshot?'云备份校验失败，已保留历史备份。':options.expectedSize?'精简备份附件校验失败，请检查云端原件。':'云歌曲校验失败，未保存，请重新上传该歌曲。'),
       {snapshotMismatch:!!options.snapshot})
     if(!Number.isSafeInteger(size)||size<=0||size>500*1024*1024)throw new Error('云备份文件大小无效。')
     for(let offset=0;offset<size;offset+=256*1024){
@@ -179,7 +283,10 @@ export async function webDavDownload(config,name,progress=()=>{},options={},tran
       parts.push(chunk)
       progress(Math.round((offset+chunk.length)/size*100))
     }
-    const blob=new Blob(parts,{type:'application/octet-stream'});blob.webDavOrigin=value.url;blob.webDavTag=etag;return blob
+    // const blob=new Blob(parts,{type:'application/octet-stream'});blob.webDavOrigin=value.url;blob.webDavTag=etag;return blob
+    const blob=new Blob(parts,{type:'application/octet-stream'});blob.webDavOrigin=value.url;blob.webDavTag=etag
+    if(compactName(name))await hydrateCompact(blob,value,transport)
+    return blob
   }finally{await transport.release({id}).catch(()=>{})}
 }
 // 所有入口共用锁，避免自动备份与手动下载同时操作本机数据。
@@ -208,7 +315,34 @@ export function markCloudDirty(){
   catch{window.dispatchEvent(new Event('uta:sync-queue-error'))}
 }
 // 原时间前缀后直接拼随机尾码。保留旧式调用，S3 追加匿名来源。
+// 他端快照没有本机上传回执。只读主文件，不解包或下载引用的音频和图片。
+// 首次 GET 取实际版本与摘要，独立的原生入口在 DELETE 前再次校验同一份文件。
+export async function removeExternalSnapshot(config,file,owner,stillAllowed){
+  const name=file.name
+  if(!externalSnapshot(name,owner)||!stillAllowed())throw Error('所选备份或连接已变化。')
+  const value=validateWebDav({...config,nutstorePrune:compatible(config)})
+  const {id,etag,size}=await native.download({config:value,name})
+  let sha256
+  const bare=bareMatch(value,file,{etag})
+  try{
+    if(size!==file.size||(!bare&&!sameVersion(file.etag,etag)))throw Error('所选备份的大小或版本已变化。')
+    // v1–v3 共用云备份文件头，v4 主文件为 GZIP。拒绝伪装的普通文件。
+    const prefix=atob((await native.read({id,offset:0})).data)
+    if(!(compactName(name)?prefix.startsWith('\x1f\x8b\x08'):prefix.startsWith('UTA-CLOUD-BACKUP\n')))
+      throw Error('文件头与 UTA 备份格式不符。')
+    sha256=(await native.digest({id})).sha256
+  }finally{await native.release({id})}
+  if(!stillAllowed())throw Error('连接或待核对状态已变化。')
+  return native.deleteSelectedSnapshot({config:value,name,confirmedName:name,owner,etag,listed:file.etag,bare,sha256,size})
+}
+
 export function pruneRemote(config,file,owner,receipt){
-  return native.pruneSnapshot({config:validateWebDav(config),name:file.name,owner,etag:file.etag,sha256:receipt.sha256})
+  // 原 return native.pruneSnapshot({config:validateWebDav(config),name:file.name,owner,etag:file.etag,sha256:receipt.sha256})
+  // 原生层必须使用回读获取的带引号版本做两次 If-Match，禁止直接使用目录裸值。
+//   return native.pruneSnapshot({config:validateWebDav(config),name:file.name,owner,etag:receipt.etag,sha256:receipt.sha256})
+  // 原生层只接收已按官方域名和用户偏好解析的布尔值，仍须回读同一裸版本。
+//   return native.pruneSnapshot({config:validateWebDav(config),name:file.name,owner,etag:receipt.etag,
+  return native.pruneSnapshot({config:validateWebDav({...config,nutstorePrune:compatible(config)}),name:file.name,owner,etag:receipt.etag,
+    size:receipt.size,sha256:receipt.sha256,bare:bareMatch(config,file,receipt),listed:file.etag})
 }
 export function backupName(owner=''){return `UTA-${new Date().toISOString().replace(/[:.]/g,'-')}-${owner?owner+'-':''}${crypto.randomUUID().slice(0,8)}.uta-backup`}

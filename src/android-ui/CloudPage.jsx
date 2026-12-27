@@ -1,7 +1,13 @@
+import {OtherBackups} from './OtherBackups.jsx'
 import {syncIndicator,syncMode,newestFirst} from '../lib/cloudSync.js'
 // 原 import React from 'react'，增加上传确认弹窗的状态和返回处理。
 import React, {useEffect, useRef, useState} from 'react'
-import {deviceLabel,keepCount} from '../lib/cloudHistory.js'
+// import {deviceLabel,keepCount} from '../lib/cloudHistory.js'
+// 小快照按 KB 显示，避免小于 0.05 MB 时被四舍五入为零。
+// import {deviceLabel,keepCount,cloudSpace,spaceText} from '../lib/cloudHistory.js'
+import {compactEnabled} from '../lib/cloudCompact.js'
+// import {deviceLabel,keepCount,compatible,nutstore,cloudSpace,spaceText} from '../lib/cloudHistory.js'
+import {externalCandidates,deviceLabel,keepCount,compatible,nutstore,cloudSpace,spaceText} from '../lib/cloudHistory.js'
 import {ArrowLeft, Settings, History, Archive, Power, Clock, ListMusic, Upload, RefreshCw, ShieldCheck, FileBox, ChevronRight} from 'lucide-react'
 import {CloudSheet,IntervalPicker} from './CloudSheets'
 
@@ -70,11 +76,13 @@ function ManualUpload({config,disabled,upload}){
     try{host=new URL(config.url).host}catch{/* 地址校验沿用原连接逻辑。 */}
   }
   return <div className="dav-row dav-manual-upload">
-    {/* 原文：单独上传本机备份 */}<Upload size={19}/><span>单独备份到云端</span>
+    {/* 原文：单独上传本机备份 */}<Upload size={19}/><span>单独备份到云端 · {compactEnabled(config)?'精简':'兼容'}</span>
     <button type="button" disabled={disabled} aria-label="上传本机备份" aria-haspopup="dialog" onClick={()=>setPending(config)}>上传</button>
     {asking&&<dialog ref={dialog} className="dav-upload-confirm" aria-labelledby="dav-upload-title" aria-describedby="dav-upload-description" onCancel={()=>setPending(null)}>
       <h2 id="dav-upload-title">上传本机备份？</h2>
       <div id="dav-upload-description">
+        {/* 提交前说明当前格式及首传的额外开销。 */}
+        <p>{compactEnabled(config)?'精简备份 · 首次需上传歌曲目录和图片，旧版及未适配的电脑端无法读取。':'兼容备份 · 每次包含歌曲目录和图片，主文件较大。'}</p>
         <p>将在 WebDAV{host?'（'+host+'）':''} 新增一份本机备份，不会合并云端数据。</p>
         <p>将上传歌曲、学习记录、熟词本、歌单、个人资料、对话和 AI 配置。</p>
         {config.includeKey?<p role="alert">本次包含 API Key。能读取备份的人也能使用你的密钥。</p>:<p>本次不包含 API Key。</p>}
@@ -255,26 +263,70 @@ function CloudArt({warn,neutral}){
 }
 
 // 历史列表单独打开，保留回执校验、手动保留与清理。
-export function CloudHistory({files,plan,config,locked,edit,state={},prune,connected,refresh,pin,ready,download}){
+// 原 export function CloudHistory({files,plan,config,locked,edit,state={},prune,connected,refresh,pin,ready,download}){
+// 明确区分只读复核与需要另行确认的清理。
+// export function CloudHistory({files,plan,config,locked,edit,state={},prune,recheck,connected,refresh,pin,ready,download}){
+export function CloudHistory({files,plan,config,locked,edit,state={},prune,deleteSelected,recheck,connected,refresh,pin,ready,download}){
+  // 关闭页面或刷新目录后取消未提交的选择，不跨目录继承。
+  const [choosing,setChoosing]=useState(false)
+  useEffect(()=>setChoosing(false),[files])
   const sorted=newestFirst(files)
+  const external=plan?externalCandidates(sorted,plan.owner):[]
+  if(choosing&&plan&&external.length)return <OtherBackups files={external} locked={locked}
+    pending={state.pending} cancel={()=>setChoosing(false)} remove={deleteSelected}/>
+  // 按目录实际返回的去重附件统计，包含老快照仍在引用的文件。
+  const space=cloudSpace(files)
   return <>
+      {/* 他端操作放在历史页顶部，与本机保留规则分开。 */}
+      {plan&&external.length>0&&<section className="dav-card dav-options">
+        <button type="button" className="dav-row dav-other-entry" disabled={locked} onClick={()=>setChoosing(true)}>
+          <Archive size={19}/>旧版与其他设备备份<small>选择删除 · {external.length} 份</small><ChevronRight size={17}/>
+        </button>
+      </section>}
       {plan&&files.length>0&&<section className="dav-card dav-options">
-        <details>
-          <summary className="dav-row"><ShieldCheck size={19}/>备份管理<small>{files.length} 份 · {(plan.total/1048576).toFixed(1)} MB</small><ChevronRight size={17}/></summary>
-          <p>仅统计快照，不含音频。按上传来源显示最近备份时间。</p>
+        {/* 原 <details>。有待处理的本机文件时直接展示原因和复核入口。 */}
+      {/* 原 <details open={plan.unverified>0||!!plan.reason}> */}
+        <details open={plan.remove.length>0||plan.unverified>0||!!plan.reason}>
+          {/* <summary className="dav-row"><ShieldCheck size={19}/>备份管理<small>{files.length} 份 · {(plan.total/1048576).toFixed(1)} MB</small><ChevronRight size={17}/></summary>
+          <p>仅统计快照，不含音频。按上传来源显示最近备份时间。</p> */}
+          <summary className="dav-row"><ShieldCheck size={19}/>备份管理<small>{files.length} 份 · {spaceText(plan.total)}</small><ChevronRight size={17}/></summary>
+          <p>快照与附件共 {spaceText(space.total)}{space.unknown>0&&'（另有 '+space.unknown+' 个文件大小未知）'}</p>
+          <p>精简快照 {spaceText(space.compact)} · 兼容快照 {spaceText(space.legacy)}</p>
+          <p>歌曲目录 {spaceText(space.catalog)} · 封面 {spaceText(space.cover)} · 头像 {spaceText(space.avatar)} · 音频 {spaceText(space.audio)}</p>
+          <p>附件按实际文件统计，清理只处理快照。两种格式各保留最新一份已校验的本机备份。</p>
           {plan.devices.map(({label,count,latest},index)=><p key={index}>{label} · {count} 份 · {latest?new Date(latest).toLocaleString('zh-CN'):'时间未知'}</p>)}
           <button className="dav-row" disabled={locked} onClick={edit}>自动清理<small>{config.autoPrune?'开启':'关闭'} · 保留最近 {keepCount(config)} 份</small><ChevronRight size={17}/></button>
-          <p>另保留近 7 天每天一份、近 30 天每周一份。仅清理本机有校验记录和可靠版本号的备份。</p>
-          {plan.remove.length>0?<><p>可清理 {plan.remove.length} 份，约 {(plan.bytes/1048576).toFixed(1)} MB。每次最多 10 份。{state.pending?'请先核对待处理快照。':''}</p>
+      {/* 原 <p>另保留近 7 天每天一份、近 30 天每周一份。仅清理本机有校验记录和可靠版本号的备份。</p> */}
+          {/* 自动开关与删除方式独立，显示本机本账号最近一次清理结果。 */}
+          <p>清理模式 · {compatible(config)?'坚果云兼容清理，按份数保留':'条件删除，另保留近 7 天每天一份、近 30 天每周一份'}</p>
+          {state.lastPrune&&<p role="status">上次清理 · {new Date(state.lastPrune.time).toLocaleString('zh-CN')} · {state.lastPrune.note}</p>}
+          {nutstore(config)&&!compatible(config)&&plan.reason&&<p>如果坚果云返回无引号版本号，可点上方「自动清理」，单独开启「坚果云兼容清理」。</p>}
+          {plan.unverified>0&&<p>本机有 {plan.unverified} 份未通过版本核对，暂时保留。</p>}
+          {plan.reason&&<p role="status">清理暂停，{plan.reason}。仍可备份和下载。</p>}
+          {/* 只显示两次版本信息的类型，方便在手机上核对服务差异。 */}
+          {plan.versionInfo&&<p>{plan.versionInfo}</p>}
+          {plan.recheck?.length>0&&<button type="button" className="dav-row" disabled={locked} onClick={recheck}>
+            复核本机备份<small>本次 {plan.recheck.length} 份 · 只读</small><ChevronRight size={17}/>
+          </button>}
+          {/* 原无候选提示 :<p>{plan.safe?'暂无可清理的备份。':'缺少本机已验证的版本信息，已暂停清理。'}</p> */}
+          {/* 原大小 {(plan.bytes/1048576).toFixed(1)} MB，精简快照按需显示 KB。 */}
+          {/* 原版仅展示前十份并隐藏不可用按钮。
+          {plan.remove.length>0?<><p>可清理 {plan.remove.length} 份，约 {spaceText(plan.bytes)}。每次最多 10 份。{state.pending?'请先核对待处理快照。':''}</p>
             <button className="dav-primary" disabled={locked||!!state.pending} onClick={prune}>清理历史备份</button></>
-            :<p>{plan.safe?'暂无可清理的备份。':'缺少本机已验证的版本信息，已暂停清理。'}</p>}
+            :!plan.reason&&<p>{plan.latest?'按保留规则暂无可清理的备份。':'当前目录没有本机创建的备份。'}</p>}
+          */}
+          {/* 预览只按本机份数计算，其他来源及共享附件不计入目标。 */}
+          {plan.remove.length>0?<p>将清理本机 {plan.remove.length} 份，约 {spaceText(plan.bytes)}，保留本机 {plan.verified.length+(plan.unverified||0)-plan.remove.length} 份。其他来源和附件不动。{state.pending?'请先核对待处理快照。':''}</p>
+            :!plan.reason&&<p>{plan.latest?'按保留规则暂无可清理的备份。':'当前目录没有本机创建的备份。'}</p>}
+          <button className="dav-primary" disabled={locked||!!state.pending||!plan.remove.length} onClick={prune}>清理历史备份{plan.remove.length>0?' · '+plan.remove.length+' 份':''}</button>
         </details>
       </section>}
       <h2>云端备份<button aria-label="刷新云端备份" disabled={locked} onClick={refresh}><RefreshCw size={19}/></button></h2>
       <p className="dav-hint"><ShieldCheck size={16}/>默认只添加新歌，保留本机学习记录</p>
       {connected&&!files.length&&<p>云端暂无备份</p>}
       {sorted.length>0&&<section className="dav-card dav-files">{sorted.map((file,i)=><div className="dav-row" key={file.name}>
-        <FileBox size={20}/><div className="dav-info" title={file.modified||file.name}>{fileTime(file)} {!i&&<b>最新</b>}<small>{plan?.quarantined?.has(file.name)&&'校验异常 · '}{plan&&deviceLabel(file.name,plan.owner)+' · '}{(file.size/1048576).toFixed(1)} MB</small></div>
+        {/* 原大小显示 {(file.size/1048576).toFixed(1)} MB，增加格式提示方便选择旧版可用的快照。 */}
+        <FileBox size={20}/><div className="dav-info" title={file.modified||file.name}>{fileTime(file)} {!i&&<b>最新</b>}<small>{plan?.quarantined?.has(file.name)&&'校验异常 · '}{plan&&deviceLabel(file.name,plan.owner)+' · '}{file.name.startsWith('UTA4-')?'精简':'兼容'} · {file.size?spaceText(file.size):'大小未知'}</small></div>
         {/* 原操作仅有下载预览，保留标记只适用于本机有有效回执的文件。 */}
         <div className="dav-file-actions">
           {plan?.verified.includes(file)&&<button disabled={locked} aria-pressed={plan.pinned.has(file)} onClick={()=>pin(file)}>{plan.pinned.has(file)?'已保留':'保留'}</button>}
@@ -364,6 +416,8 @@ export default function CloudPage(props){
         </button>
       </div>}
       <h2 className="dav-section-title">备份与记录</h2>
+      {/* 上传与清理结果独立，自动清理受阻时无需进入二级页面才能发现。 */}
+      {connected&&config.autoPrune===true&&props.plan?.reason&&<p role="status">自动清理暂停，{props.plan.reason}。请查看「历史备份」。</p>}
       <section className="dav-card dav-options">
         <button type="button" className="dav-row" disabled={locked} onClick={()=>setSheet('history')}><Archive size={19}/>历史备份<small>{connected&&files.length+' 份'}</small><ChevronRight size={17}/></button>
         <button type="button" className="dav-row" disabled={locked} onClick={()=>setSheet('log')}><History size={19}/>同步记录<small/><ChevronRight size={17}/></button>

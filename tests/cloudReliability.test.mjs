@@ -7,7 +7,8 @@ import {backupName} from '../src/lib/webDav.js'
 import {restoreCloudData} from '../src/lib/cloudData.js'
 
 // 完全隔离的模拟目录。断网、服务端变更和空间不足都不能授权新的删除。
-const config={url:'https://example.org/uta/',username:'demo'},now=Date.UTC(2026,11,16,12),day=86400000
+// const config={url:'https://example.org/uta/',username:'demo'},now=Date.UTC(2026,11,16,12),day=86400000
+const config={url:'https://example.org/uta/',username:'demo',keepRecent:5},now=Date.UTC(2026,11,16,12),day=86400000
 function memory(){
   const data=new Map()
   return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)}
@@ -39,7 +40,10 @@ test('S3 新旧命名兼容，安装标识稳定，按目录和账号隔离',()=
   assert.deepEqual(receipts({...config,username:'other'},storage),{})
   assert.deepEqual(receipts({...config,url:'https://example.org/b'},storage),{})
   assert.equal(keepCount({keepRecent:'2'}),2)
-  assert.equal(keepCount({keepRecent:0}),5)
+//   assert.equal(keepCount({keepRecent:0}),5)
+  // 缺省改为十份，旧策略用例显式指定原有的五份。
+  assert.equal(keepCount({keepRecent:0}),10)
+  assert.equal(keepCount({}),10)
 })
 test('分层保留、手动保留和来源统计，超过一个月的快照不会误删其他设备',async()=>{
   const {storage,add,files,plan,run,deleted}=fixture()
@@ -84,6 +88,48 @@ test('重读失败、最新快照变化、清理范围变更或账号切换时�
   assert.equal(await run({active:()=>false}),0)
   assert.equal(await run({requiredLatest:'尚未列出的最新文件'}),0)
   assert.deepEqual(deleted,[])
+})
+// 按反馈的来源构成创建合成目录，同一天上传的本机备份只留最近五份。
+test('87 份混合备份只分批处理 59 份本机中的未保留项',async()=>{
+  const {add,files,run,plan,deleted}=fixture()
+  const mine=Array.from({length:59},(_,i)=>add(i/1000))
+  for(const f of mine)f.etag=f.etag.slice(1,-1)
+  for(let i=0;i<8;i++)add(i+40,'a'+'c'.repeat(32))
+  for(let i=0;i<20;i++)files.push({name:'UTA-old-'+i+'.uta-backup',size:500,modified:'2026-01-01'})
+  assert.equal(files.length,87)
+  assert.equal(plan().verified.length,59)
+  assert.equal(plan().remove.length,54)
+  assert.equal(await run({requiredLatest:mine[0].name}),10)
+  assert.deepEqual(deleted,mine.slice(5,15))
+})
+// 坚果云合成积压，复列时真实移除已删项目，验证跨批次不会动附件和他端文件。
+test('坚果云 59 份跨日本机备份按默认十份轮换，重复运行收敛且保留手动标记',async()=>{
+  const {add,files,storage}=fixture()
+  const scoped={url:'https://dav.jianguoyun.com/dav/uta/',username:'test',nutstorePrune:true}
+  for(let i=0;i<59;i++){
+    const f=add(i)
+    f.etag='tag-'+i
+    remember(scoped,storage,f.name,{verified:true,size:f.size,etag:f.etag,sha256:'d'.repeat(64),pinned:i===32})
+  }
+  const protectedNames=[...files.slice(0,10),files[32],add(60,'w'+'c'.repeat(32)),{name:'UTA-old.uta-backup'},
+    ...['audio','cover','catalog','avatar'].map(type=>({name:'_uta-'+type+'-'+'d'.repeat(64)+'.bin'}))].map(f=>f.name)
+  let remote=[...files,...protectedNames.slice(-5).map(name=>({name}))]
+  const run=()=>pruneHistory({storage,config:scoped,now,active:()=>true,list:async()=>remote,verify:async()=>{},
+    remove:async f=>{assert.ok(!protectedNames.includes(f.name));remote=remote.filter(x=>x.name!==f.name)}})
+  for(const n of [10,10,10,10,8,0])assert.equal(await run(),n)
+  assert.deepEqual(remote.map(f=>f.name),protectedNames)
+})
+// 无论目录和原回执如何组合，均不能把裸回读、弱版本或错误版本变为强版本。
+test('无效回读和冲突版本不能通过目录格式兼容获得清理权',async()=>{
+  for(const etag of ['rev-0','W/"rev-0"','"Rev-0"','']){
+    const {add,storage,run,plan}=fixture(),f=add(0)
+    f.etag='rev-0'
+    remember(config,storage,f.name,{...receipts(config,storage)[f.name],etag})
+    for(let i=1;i<=8;i++)add(31+i)
+    assert.equal(plan().safe,false)
+    if(etag==='"Rev-0"')assert.equal(plan().recheck.length,0)
+    assert.equal(await run(),0)
+  }
 })
 test('断网和版本冲突保留待清理回执，单批最多十份',async()=>{
   const {add,run,plan}=fixture()
